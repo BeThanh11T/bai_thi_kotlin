@@ -1,0 +1,1309 @@
+package io.uhl.timtro.ui
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.uhl.timtro.R
+import io.uhl.timtro.data.Amenity
+import io.uhl.timtro.data.ImageUtils
+import io.uhl.timtro.data.ListingType
+import io.uhl.timtro.data.TimTroRepository
+import io.uhl.timtro.data.UserRole
+import io.uhl.timtro.data.VerificationStatus
+
+/**
+ * MÀN HÌNH ĐĂNG NHẬP & ĐĂNG KÝ PHÂN QUYỀN THEO TÀI KHOẢN
+ * - Hiển thị logo app từ E:\Downloads\logo-tro.png (R.drawable.logo_tro)
+ * - Tài khoản Admin mặc định: admin / 112233
+ * - Phân cấp giao diện riêng biệt cho Sinh viên, Chủ trọ và Admin
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun AuthLoginScreen(
+    repository: TimTroRepository
+) {
+    var isRegisterMode by remember { mutableStateOf(false) }
+    var usernameInput by remember { mutableStateOf("") }
+    var passwordInput by remember { mutableStateOf("") }
+    var fullNameInput by remember { mutableStateOf("") }
+    var emailInput by remember { mutableStateOf("") }
+    var phoneInput by remember { mutableStateOf("") }
+    var selectedRole by remember { mutableStateOf(UserRole.STUDENT) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Logo ứng dụng từ logo-tro.png
+        Image(
+            painter = painterResource(id = R.drawable.logo_tro),
+            contentDescription = "Logo Tìm Trọ",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .size(116.dp)
+                .clip(RoundedCornerShape(24.dp))
+        )
+
+        Text(
+            text = "Ứng Dụng Tìm Trọ Sinh Viên",
+            style = MaterialTheme.typography.headlineSmall.copy(
+                fontWeight = FontWeight.ExtraBold
+            )
+        )
+        Text(
+            text = "Xác minh tích xanh Chủ trọ • Duyệt thẻ Sinh viên Pass trọ",
+            fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Card(
+            shape = RoundedCornerShape(16.dp),
+            elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    FilterChip(
+                        selected = !isRegisterMode,
+                        onClick = {
+                            isRegisterMode = false
+                            errorMessage = null
+                        },
+                        label = { Text("Đăng nhập") },
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilterChip(
+                        selected = isRegisterMode,
+                        onClick = {
+                            isRegisterMode = true
+                            errorMessage = null
+                        },
+                        label = { Text("Đăng ký mới (SV / Chủ trọ)") },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                OutlinedTextField(
+                    value = usernameInput,
+                    onValueChange = { usernameInput = it },
+                    label = { Text("Tên đăng nhập (hoặc Email)") },
+                    leadingIcon = { Icon(Icons.Filled.Person, contentDescription = null) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                OutlinedTextField(
+                    value = passwordInput,
+                    onValueChange = { passwordInput = it },
+                    label = { Text("Mật khẩu") },
+                    leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (isRegisterMode) {
+                    OutlinedTextField(
+                        value = fullNameInput,
+                        onValueChange = { fullNameInput = it },
+                        label = { Text("Họ và tên đầy đủ") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = emailInput,
+                            onValueChange = { emailInput = it },
+                            label = { Text("Email") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = phoneInput,
+                            onValueChange = { phoneInput = it },
+                            label = { Text("Số điện thoại") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Text(
+                        text = "Chọn loại tài khoản đăng ký:",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = selectedRole == UserRole.STUDENT,
+                            onClick = { selectedRole = UserRole.STUDENT },
+                            label = { Text("Sinh viên") }
+                        )
+                        FilterChip(
+                            selected = selectedRole == UserRole.LANDLORD,
+                            onClick = { selectedRole = UserRole.LANDLORD },
+                            label = { Text("Chủ trọ") }
+                        )
+                    }
+                }
+
+                if (errorMessage != null) {
+                    Text(
+                        text = errorMessage!!,
+                        color = PriceRed,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                Button(
+                    onClick = {
+                        if (!isRegisterMode) {
+                            repository.loginWithFirebaseOrLocal(
+                                usernameOrEmail = usernameInput,
+                                passwordInput = passwordInput
+                            ) { _, err ->
+                                errorMessage = err
+                            }
+                        } else {
+                            val res = repository.registerUserAccount(
+                                username = usernameInput,
+                                password = passwordInput,
+                                fullName = fullNameInput,
+                                email = emailInput,
+                                phone = phoneInput,
+                                role = selectedRole
+                            )
+                            res.onFailure { err ->
+                                errorMessage = err.message
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text(
+                        text = if (!isRegisterMode) "Đăng nhập vào hệ thống" else "Tạo tài khoản & Đăng nhập",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp
+                    )
+                }
+            }
+        }
+
+        // Gợi ý điền nhanh tài khoản mẫu để thuận tiện kiểm thử phân quyền
+        Card(
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+            ),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "Tài khoản mẫu trong SQL để test phân quyền (Ấn để điền nhanh):",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    AssistChip(
+                        onClick = {
+                            isRegisterMode = false
+                            usernameInput = "sinhvien"
+                            passwordInput = "123456"
+                        },
+                        label = { Text("SV tìm trọ (sinhvien / 123456)", fontSize = 11.sp) }
+                    )
+                    AssistChip(
+                        onClick = {
+                            isRegisterMode = false
+                            usernameInput = "ngocsv"
+                            passwordInput = "123456"
+                        },
+                        label = { Text("SV đã duyệt thẻ (ngocsv / 123456)", fontSize = 11.sp) }
+                    )
+                    AssistChip(
+                        onClick = {
+                            isRegisterMode = false
+                            usernameInput = "chuhung"
+                            passwordInput = "123456"
+                        },
+                        label = { Text("Chủ trọ tích xanh (chuhung / 123456)", fontSize = 11.sp) }
+                    )
+                    AssistChip(
+                        onClick = {
+                            isRegisterMode = false
+                            usernameInput = "admin"
+                            passwordInput = "112233"
+                        },
+                        label = { Text("Admin duyệt (admin / 112233)", fontSize = 11.sp) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * MÀN HÌNH ĐĂNG BÀI / XÁC MINH DÀNH CHO SINH VIÊN HOẶC CHỦ TRỌ
+ * (Sinh viên chưa được Admin duyệt thẻ SV sẽ không thể tự duyệt mà phải chờ tài khoản Admin duyệt)
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun PostAndVerifyScreen(
+    repository: TimTroRepository,
+    onRoomCreated: () -> Unit
+) {
+    val context = LocalContext.current
+    val currentUser = repository.currentUser
+    val selectedUni = repository.selectedUniversity ?: repository.universities.first()
+
+    var studentCodeInput by remember(currentUser.id) {
+        mutableStateOf(currentUser.studentIdCode.ifBlank { "UHL2024089" })
+    }
+    var studentUniInput by remember(currentUser.id) {
+        mutableStateOf(currentUser.studentUniversityName.ifBlank { selectedUni.name })
+    }
+    var studentCardBase64 by remember(currentUser.id) {
+        mutableStateOf(currentUser.studentCardImageBase64)
+    }
+    var verifyBanner by remember { mutableStateOf<String?>(null) }
+
+    var landlordProofInput by remember(currentUser.id) {
+        mutableStateOf(currentUser.landlordAddressProof.ifBlank { "CCCD & Giấy phép nhà trọ chính chủ tại Nam Khê, Uông Bí" })
+    }
+
+    val studentCardPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            ImageUtils.uriToCompressedBase64(context, uri)?.let {
+                studentCardBase64 = it
+            }
+        }
+    }
+
+    var roomTitle by remember { mutableStateOf("") }
+    var priceMillionText by remember { mutableStateOf("1.8") }
+    var distanceKmText by remember { mutableStateOf("0.8") }
+    var maxOccupantsText by remember { mutableStateOf("2") }
+    var areaM2Text by remember { mutableStateOf("22") }
+    var withLandlord by remember { mutableStateOf(false) }
+    var addressText by remember { mutableStateOf("Ngõ 258 Bạch Đằng, Nam Khê, Uông Bí") }
+    var descriptionText by remember { mutableStateOf("Phòng thoáng mát, an ninh tốt, đầy đủ tiện nghi cho sinh viên.") }
+    var electricityCost by remember { mutableStateOf("3.500đ / kWh") }
+    var waterCost by remember { mutableStateOf("60.000đ / người/tháng") }
+    var trashCost by remember { mutableStateOf("15.000đ / phòng/tháng") }
+    var internetCost by remember { mutableStateOf("50.000đ / phòng/tháng") }
+    var otherCosts by remember { mutableStateOf("Miễn phí để xe, giờ giấc tự do") }
+
+    val selectedAmenities = remember {
+        mutableStateListOf(
+            Amenity.WIFI,
+            Amenity.WASHING_MACHINE,
+            Amenity.COOKING_SPACE,
+            Amenity.PRIVATE_BALCONY
+        )
+    }
+    val roomPhotosBase64 = remember { mutableStateListOf<String>() }
+
+    val roomPhotoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            ImageUtils.uriToCompressedBase64(context, uri)?.let {
+                roomPhotosBase64.add(it)
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // 1. SINH VIÊN MUỐN ĐĂNG BÀI PASS LẠI TRỌ -> PHẢI UP ẢNH THẺ SV CHỜ ADMIN DUYỆT
+        if (currentUser.role == UserRole.STUDENT) {
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (currentUser.studentCardVerified) {
+                        Color(0xFFDCFCE7)
+                    } else {
+                        Color(0xFFFEF3C7)
+                    }
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Filled.Badge,
+                            contentDescription = null,
+                            tint = Color(0xFF1E293B)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Xác minh Thẻ Sinh Viên để đăng bài Pass lại trọ",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 15.sp,
+                            color = Color(0xFF1E293B)
+                        )
+                    }
+
+                    if (currentUser.studentCardVerified) {
+                        Text(
+                            text = "✓ Thẻ sinh viên của bạn (MSSV: ${currentUser.studentIdCode}) đã được Admin duyệt! Bạn có thể đăng bài pass lại trọ bên dưới.",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF166534)
+                        )
+                    } else {
+                        Text(
+                            text = "Quy định: Sinh viên muốn đăng bài pass lại trọ phải tải lên ảnh Thẻ sinh viên. Sau khi gửi, tài khoản Admin sẽ kiểm tra và duyệt thẻ của bạn.",
+                            fontSize = 13.sp,
+                            color = Color(0xFF92400E)
+                        )
+
+                        OutlinedTextField(
+                            value = studentCodeInput,
+                            onValueChange = { studentCodeInput = it },
+                            label = { Text("Mã số sinh viên (MSSV)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = studentUniInput,
+                            onValueChange = { studentUniInput = it },
+                            label = { Text("Trường Đại học trên thẻ") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        if (studentCardBase64.isNotBlank()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(175.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                            ) {
+                                Base64OrFallbackImage(
+                                    base64 = studentCardBase64,
+                                    fallbackTitle = "Thẻ sinh viên",
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        }
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            OutlinedButton(
+                                onClick = { studentCardPicker.launch("image/*") },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Filled.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Chọn ảnh thẻ SV", fontSize = 12.sp)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    studentCardBase64 = ImageUtils.generateSampleStudentCardBase64(
+                                        studentName = currentUser.fullName,
+                                        studentCode = studentCodeInput,
+                                        universityName = studentUniInput
+                                    )
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Chụp thẻ SV mẫu", fontSize = 12.sp)
+                            }
+                        }
+
+                        Button(
+                            onClick = {
+                                val finalCard = studentCardBase64.ifBlank {
+                                    ImageUtils.generateSampleStudentCardBase64(
+                                        studentName = currentUser.fullName,
+                                        studentCode = studentCodeInput,
+                                        universityName = studentUniInput
+                                    )
+                                }
+                                studentCardBase64 = finalCard
+                                repository.submitStudentCardForVerification(
+                                    studentIdCode = studentCodeInput,
+                                    universityName = studentUniInput,
+                                    cardImageBase64 = finalCard
+                                )
+                                verifyBanner = "Đã gửi ảnh thẻ sinh viên thành công! Vui lòng chờ Quản trị viên (Admin) duyệt."
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Filled.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Gửi ảnh Thẻ Sinh Viên chờ Admin duyệt")
+                        }
+
+                        if (verifyBanner != null || currentUser.verificationStatus == VerificationStatus.PENDING) {
+                            Text(
+                                text = verifyBanner ?: "Trạng thái hiện tại: Đang chờ Admin xét duyệt ảnh thẻ sinh viên.",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFB45309)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. CHỦ TRỌ GỬI HỒ SƠ CHỜ ADMIN XÁC MINH TÍCH XANH
+        if (currentUser.role == UserRole.LANDLORD) {
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (currentUser.landlordVerified) {
+                        VerifiedBlue.copy(alpha = 0.14f)
+                    } else {
+                        Color(0xFFFEF3C7)
+                    }
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Filled.Verified,
+                            contentDescription = null,
+                            tint = VerifiedBlue
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Xác minh Chủ Trọ (Nhận Tích Xanh từ Admin)",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp
+                        )
+                    }
+                    if (currentUser.landlordVerified) {
+                        Text(
+                            text = "✓ Tài khoản Chủ trọ của bạn đã được Admin xác minh và gắn Tích Xanh!",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = VerifiedBlue
+                        )
+                    } else {
+                        OutlinedTextField(
+                            value = landlordProofInput,
+                            onValueChange = { landlordProofInput = it },
+                            label = { Text("Thông tin CCCD & Địa chỉ giấy phép nhà trọ") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Button(
+                            onClick = {
+                                repository.submitLandlordVerification(landlordProofInput)
+                                verifyBanner = "Đã gửi yêu cầu xác minh chủ trọ! Vui lòng chờ Admin duyệt cấp Tích Xanh."
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Gửi hồ sơ chờ Admin cấp Tích Xanh")
+                        }
+                        if (verifyBanner != null || currentUser.verificationStatus == VerificationStatus.PENDING) {
+                            Text(
+                                text = verifyBanner ?: "Đang chờ Admin xác minh hồ sơ chủ trọ.",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFB45309)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. FORM ĐĂNG BÀI (Chỉ mở cho Chủ trọ hoặc Sinh viên đã được Admin duyệt ảnh thẻ SV)
+        val canPostRoom = when (currentUser.role) {
+            UserRole.STUDENT -> currentUser.studentCardVerified
+            UserRole.LANDLORD -> true
+            UserRole.ADMIN -> true
+        }
+
+        if (canPostRoom) {
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    val postType = if (currentUser.role == UserRole.STUDENT) {
+                        ListingType.STUDENT_PASS
+                    } else {
+                        ListingType.LANDLORD_RENTAL
+                    }
+
+                    Text(
+                        text = if (postType == ListingType.STUDENT_PASS) {
+                            "Đăng bài Pass lại trọ (Sinh viên đã duyệt thẻ)"
+                        } else {
+                            "Đăng bài Cho thuê phòng trọ mới"
+                        },
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 17.sp
+                    )
+
+                    OutlinedTextField(
+                        value = roomTitle,
+                        onValueChange = { roomTitle = it },
+                        label = { Text("Tên trọ / Tiêu đề bài đăng") },
+                        placeholder = { Text("VD: Pass phòng khép kín đủ đồ cổng ĐH Hạ Long") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = priceMillionText,
+                            onValueChange = { priceMillionText = it },
+                            label = { Text("Giá (triệu/tháng)") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = distanceKmText,
+                            onValueChange = { distanceKmText = it },
+                            label = { Text("Cách trường (km)") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = maxOccupantsText,
+                            onValueChange = { maxOccupantsText = it },
+                            label = { Text("Số người ở tối đa") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = areaM2Text,
+                            onValueChange = { areaM2Text = it },
+                            label = { Text("Diện tích (m²)") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("Loại hình:", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        FilterChip(
+                            selected = !withLandlord,
+                            onClick = { withLandlord = false },
+                            label = { Text("Không chung chủ") }
+                        )
+                        FilterChip(
+                            selected = withLandlord,
+                            onClick = { withLandlord = true },
+                            label = { Text("Chung chủ") }
+                        )
+                    }
+
+                    Text(
+                        text = "Chọn tiện ích phòng (Mỗi tiêu chí = 1★, hiện có ${selectedAmenities.size}★):",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Amenity.entries.forEach { amenity ->
+                            val selected = selectedAmenities.contains(amenity)
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    if (selected) selectedAmenities.remove(amenity)
+                                    else selectedAmenities.add(amenity)
+                                },
+                                label = { Text("${amenity.shortLabel} (+1★)", fontSize = 12.sp) }
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "Chi phí dịch vụ (Điện, Nước, Rác, Mạng):",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = electricityCost,
+                            onValueChange = { electricityCost = it },
+                            label = { Text("Tiền điện") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = waterCost,
+                            onValueChange = { waterCost = it },
+                            label = { Text("Tiền nước") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = trashCost,
+                            onValueChange = { trashCost = it },
+                            label = { Text("Tiền rác") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = internetCost,
+                            onValueChange = { internetCost = it },
+                            label = { Text("Tiền mạng / Wifi") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    OutlinedTextField(
+                        value = addressText,
+                        onValueChange = { addressText = it },
+                        label = { Text("Địa chỉ chi tiết") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = descriptionText,
+                        onValueChange = { descriptionText = it },
+                        label = { Text("Mô tả chi tiết phòng trọ") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Text(
+                        text = "Hình ảnh phòng trọ (${roomPhotosBase64.size} ảnh đã chọn):",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp
+                    )
+                    if (roomPhotosBase64.isNotEmpty()) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.horizontalScroll(rememberScrollState())
+                        ) {
+                            roomPhotosBase64.forEachIndexed { idx, img ->
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = 110.dp, height = 78.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                ) {
+                                    Base64OrFallbackImage(
+                                        base64 = img,
+                                        fallbackTitle = "Ảnh phòng",
+                                        paletteIndex = idx,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        OutlinedButton(
+                            onClick = { roomPhotoPicker.launch("image/*") },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Filled.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Chọn ảnh trọ từ máy", fontSize = 12.sp)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val sampleTitle = roomTitle.ifBlank { "Ảnh phòng trọ mới" }
+                                roomPhotosBase64.add(
+                                    ImageUtils.generateSampleRoomPhotoBase64(sampleTitle, roomPhotosBase64.size)
+                                )
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Thêm ảnh trọ mẫu", fontSize = 12.sp)
+                        }
+                    }
+
+                    Button(
+                        onClick = {
+                            val titleFinal = roomTitle.ifBlank {
+                                if (postType == ListingType.STUDENT_PASS) {
+                                    "Pass phòng trọ sinh viên của ${currentUser.fullName}"
+                                } else {
+                                    "Phòng trọ mới của ${currentUser.fullName}"
+                                }
+                            }
+                            repository.createRoomListing(
+                                title = titleFinal,
+                                listingType = postType,
+                                priceMillion = priceMillionText.toDoubleOrNull() ?: 1.8,
+                                distanceToCurrentUniKm = distanceKmText.toDoubleOrNull() ?: 1.0,
+                                withLandlord = withLandlord,
+                                maxOccupants = maxOccupantsText.toIntOrNull() ?: 2,
+                                areaM2 = areaM2Text.toIntOrNull() ?: 22,
+                                address = addressText,
+                                description = descriptionText,
+                                amenities = selectedAmenities.toList(),
+                                electricityCost = electricityCost,
+                                waterCost = waterCost,
+                                trashCost = trashCost,
+                                internetCost = internetCost,
+                                otherCosts = otherCosts,
+                                imagesBase64 = roomPhotosBase64.toList()
+                            )
+                            onRoomCreated()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Đăng bài ngay", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * MÀN HÌNH TÀI KHOẢN CÁ NHÂN DÀNH CHO SINH VIÊN & CHỦ TRỌ
+ * (Hoàn toàn tách biệt với màn hình Quản trị viên Admin)
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun UserAccountScreen(
+    repository: TimTroRepository,
+    onRoomClick: (io.uhl.timtro.data.RoomListing) -> Unit = {}
+) {
+    val user = repository.currentUser
+    val myRooms = repository.rooms.filter { it.sellerId == user.id }
+    val selectedUni = repository.selectedUniversity ?: repository.universities.first()
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.logo_tro),
+                            contentDescription = null,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = user.fullName,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 17.sp
+                                )
+                                if (user.landlordVerified) {
+                                    VerifiedBlueBadge()
+                                } else if (user.studentCardVerified) {
+                                    VerifiedStudentBadge()
+                                }
+                            }
+                            Text(
+                                text = "Tài khoản: @${user.username} • Vai trò: ${user.role.label}",
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+
+                    HorizontalDivider()
+
+                    Text(text = "Email: ${user.email}", fontSize = 13.sp)
+                    Text(text = "Số điện thoại: ${user.phone}", fontSize = 13.sp)
+                    Text(
+                        text = "Trạng thái xác minh: ${user.verificationStatus.label}",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp
+                    )
+
+                    Button(
+                        onClick = { repository.logout() },
+                        colors = ButtonDefaults.buttonColors(containerColor = PriceRed),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Đăng xuất tài khoản")
+                    }
+                }
+            }
+        }
+
+        item {
+            Text(
+                text = "Bài đăng của tôi (${myRooms.size})",
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp
+            )
+        }
+
+        items(myRooms.size) { idx ->
+            val room = myRooms[idx]
+            RoomListItemCard(
+                room = room,
+                selectedUniversityId = selectedUni.id,
+                onClick = { onRoomClick(room) }
+            )
+        }
+    }
+}
+
+/**
+ * MÀN HÌNH QUẢN TRỊ VIÊN (CHỈ HIỂN THỊ KHI ĐĂNG NHẬP TÀI KHOẢN ADMIN: admin / 112233)
+ * - Duyệt cấp Tích Xanh cho Chủ trọ & Duyệt ảnh Thẻ Sinh Viên cho phép Pass trọ
+ * - Thêm các tài khoản Admin mới
+ * - Đẩy toàn bộ danh sách mẫu Demo lên Cơ sở dữ liệu SQL & Firebase
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun AdminDashboardScreen(
+    repository: TimTroRepository
+) {
+    var newAdminUsername by remember { mutableStateOf("") }
+    var newAdminPassword by remember { mutableStateOf("") }
+    var newAdminFullName by remember { mutableStateOf("") }
+    var newAdminPhone by remember { mutableStateOf("") }
+    var adminActionBanner by remember { mutableStateOf<String?>(null) }
+    var sqlSyncFeedback by remember { mutableStateOf<String?>(null) }
+
+    val adminAccounts = repository.users.filter { it.role == UserRole.ADMIN }
+    val verifyCandidates = repository.users.filter { it.role != UserRole.ADMIN }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Header Admin + Nút Đăng xuất
+        item {
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Hệ Thống Quản Trị Viên (Admin)",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 16.sp
+                        )
+                        Text(
+                            text = "Admin đang trực: ${repository.currentUser.fullName} (@${repository.currentUser.username})",
+                            fontSize = 12.sp
+                        )
+                    }
+                    OutlinedButton(onClick = { repository.logout() }) {
+                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Đăng xuất", fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+
+        // 1. THÊM TÀI KHOẢN ADMIN MỚI (Chỉ Admin mới có chức năng này)
+        item {
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Filled.PersonAdd,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Quản lý & Thêm tài khoản Admin mới (${adminAccounts.size} Admin)",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 15.sp
+                        )
+                    }
+
+                    adminAccounts.forEach { adm ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "• @${adm.username} (Mật khẩu: ${adm.password}) - ${adm.fullName}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(8.dp)
+                            )
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = newAdminUsername,
+                            onValueChange = { newAdminUsername = it },
+                            label = { Text("Tên đăng nhập Admin mới") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = newAdminPassword,
+                            onValueChange = { newAdminPassword = it },
+                            label = { Text("Mật khẩu") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = newAdminFullName,
+                            onValueChange = { newAdminFullName = it },
+                            label = { Text("Họ tên Admin mới") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = newAdminPhone,
+                            onValueChange = { newAdminPhone = it },
+                            label = { Text("Số điện thoại") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    if (adminActionBanner != null) {
+                        Text(
+                            text = adminActionBanner!!,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = PassStudentGreen
+                        )
+                    }
+
+                    Button(
+                        onClick = {
+                            val res = repository.createNewAdminByAdmin(
+                                newUsername = newAdminUsername,
+                                newPassword = newAdminPassword,
+                                fullName = newAdminFullName,
+                                phone = newAdminPhone
+                            )
+                            res.onSuccess { created ->
+                                adminActionBanner = "✓ Đã thêm tài khoản Admin '@${created.username}' (Mật khẩu: ${created.password}) vào SQL & Firebase!"
+                                newAdminUsername = ""
+                                newAdminPassword = ""
+                                newAdminFullName = ""
+                                newAdminPhone = ""
+                            }.onFailure { err ->
+                                adminActionBanner = "Lỗi: ${err.message}"
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Thêm tài khoản Admin")
+                    }
+                }
+            }
+        }
+
+        // 2. ĐẨY DANH SÁCH MẪU DEMO LÊN CƠ SỞ DỮ LIỆU SQL & FIREBASE
+        item {
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Filled.Storage,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Đồng bộ Danh sách Mẫu Demo lên SQL & Firebase",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 15.sp
+                        )
+                    }
+                    Text(
+                        text = "• ${repository.sqlStatusMessage}\n• ${repository.firebaseStatusMessage}\n• File SQL chuẩn đã xuất tại: TimTro/timtro_demo_database.sql",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (sqlSyncFeedback != null) {
+                        Text(
+                            text = sqlSyncFeedback!!,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = PassStudentGreen
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            val count = repository.pushAllDemoDataToSqlAndFirebase()
+                            sqlSyncFeedback = "✓ Đã ghi thành công $count bản ghi mẫu (users, rooms, bookings, reviews) vào SQL & Firebase Firestore!"
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Đẩy toàn bộ danh sách mẫu Demo lên SQL & Firebase ngay")
+                    }
+                }
+            }
+        }
+
+        // 3. DUYỆT TÍCH XANH CHỦ TRỌ & DUYỆT ẢNH THẺ SINH VIÊN
+        item {
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Filled.AdminPanelSettings,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Duyệt Hồ Sơ Chủ Trọ (Tích Xanh) & Thẻ Sinh Viên",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 16.sp
+                        )
+                    }
+
+                    verifyCandidates.forEach { user ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = "${user.fullName} (@${user.username})",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp
+                                    )
+                                    if (user.landlordVerified) {
+                                        VerifiedBlueBadge()
+                                    } else if (user.studentCardVerified) {
+                                        VerifiedStudentBadge()
+                                    }
+                                }
+                                Text(
+                                    text = "Vai trò: ${user.role.label} • Trạng thái: ${user.verificationStatus.label}",
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+
+                                if (user.role == UserRole.STUDENT) {
+                                    Text(
+                                        text = "MSSV: ${user.studentIdCode.ifBlank { "Chưa nhập" }} • Trường: ${user.studentUniversityName.ifBlank { "ĐH Hạ Long" }}",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    if (user.studentCardImageBase64.isNotBlank()) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(145.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                        ) {
+                                            Base64OrFallbackImage(
+                                                base64 = user.studentCardImageBase64,
+                                                fallbackTitle = "Ảnh thẻ SV ${user.fullName}",
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        }
+                                    }
+                                } else if (user.role == UserRole.LANDLORD) {
+                                    Text(
+                                        text = "Hồ sơ chủ trọ: ${user.landlordAddressProof.ifBlank { "Đang cập nhật giấy phép nhà trọ" }}",
+                                        fontSize = 12.sp
+                                    )
+                                }
+
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Button(
+                                        onClick = { repository.adminApproveVerification(user.id) },
+                                        modifier = Modifier.weight(1f),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = if (user.role == UserRole.LANDLORD) VerifiedBlue else PassStudentGreen
+                                        )
+                                    ) {
+                                        Icon(Icons.Filled.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = if (user.role == UserRole.LANDLORD) {
+                                                "Duyệt cấp Tích Xanh"
+                                            } else {
+                                                "Duyệt Thẻ SV (Cho pass trọ)"
+                                            },
+                                            fontSize = 12.sp
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = { repository.adminRejectVerification(user.id) }
+                                    ) {
+                                        Text("Thu hồi / Từ chối", fontSize = 12.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

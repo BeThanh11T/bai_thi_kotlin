@@ -1,0 +1,30 @@
+{
+  "project_info": {
+    "project_number": "830440557799",
+    "firebase_url": "https://bethanh11t-22e50.firebaseio.com",
+    "project_id": "bethanh11t-22e50",
+    "storage_bucket": "bethanh11t-22e50.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:830440557799:android:0a3eacc8a29857d0e92642",
+        "android_client_info": {
+          "package_name": "io.uhl.timtro"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBA7R8Gtw_S6P2ULJOywSeNm95H4pO0nPY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
