@@ -1,6 +1,7 @@
 package io.uhl.timtro.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -31,6 +33,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.AssistChip
@@ -90,12 +93,13 @@ fun ChatInboxScreen(
     val currentUser = repository.currentUser
     val isAdmin = currentUser.role == UserRole.ADMIN
     val timeFormat = remember { SimpleDateFormat("HH:mm dd/MM", Locale.getDefault()) }
+    var userSearchQuery by remember { mutableStateOf("") }
 
-    // Gom nhóm lịch sử tin nhắn liên quan đến tài khoản hiện tại (Admin thấy cả tin nhắn CSKH)
+    // Gom nhóm lịch sử tin nhắn liên quan đến tài khoản hiện tại (Admin thấy toàn bộ các luồng CSKH gửi về hệ thống)
     val myMessages = repository.messages.filter { msg ->
         msg.senderId == currentUser.id ||
             msg.receiverId == currentUser.id ||
-            (isAdmin && msg.roomId.startsWith("cskh_"))
+            (isAdmin && (msg.roomId.startsWith("cskh_") || msg.receiverId == "admin_root"))
     }
 
     val threads = myMessages
@@ -103,11 +107,29 @@ fun ChatInboxScreen(
         .map { (convId, msgs) ->
             val last = msgs.maxByOrNull { it.timestampMillis } ?: msgs.last()
             val isSupport = convId.startsWith("cskh_")
-            val peerId = if (last.senderId == currentUser.id) last.receiverId else last.senderId
-            val peerName = if (last.senderId == currentUser.id) last.receiverName else last.senderName
+            val peerId: String
+            val peerName: String
+            val threadTitle: String
+            if (isSupport && isAdmin) {
+                val requesterId = convId.removePrefix("cskh_")
+                val requesterUser = repository.getUserById(requesterId)
+                peerId = requesterId
+                peerName = requesterUser?.fullName
+                    ?: msgs.firstOrNull { it.senderId == requesterId }?.senderName
+                    ?: requesterId
+                threadTitle = "Hỗ trợ CSKH từ thành viên"
+            } else if (isSupport) {
+                peerId = "admin_root"
+                peerName = "CSKH - Quản Trị Viên (Admin)"
+                threadTitle = "Hỗ trợ trực tuyến từ Admin"
+            } else {
+                peerId = if (last.senderId == currentUser.id) last.receiverId else last.senderId
+                peerName = if (last.senderId == currentUser.id) last.receiverName else last.senderName
+                threadTitle = last.roomTitle
+            }
             ConversationThread(
                 conversationId = convId,
-                title = last.roomTitle,
+                title = threadTitle,
                 peerId = peerId,
                 peerName = peerName,
                 lastMessage = if (last.sendStatus == "FAILED_OFFLINE") {
@@ -121,7 +143,14 @@ fun ChatInboxScreen(
         }
         .sortedByDescending { it.lastTimeMillis }
 
-    val otherUsers = repository.users.filter { it.id != currentUser.id && it.role != UserRole.ADMIN }
+    val otherUsers = repository.users
+        .filter { it.id != currentUser.id && it.role != UserRole.ADMIN }
+        .filter {
+            userSearchQuery.isBlank() ||
+                it.fullName.contains(userSearchQuery, ignoreCase = true) ||
+                it.username.contains(userSearchQuery, ignoreCase = true) ||
+                it.phone.contains(userSearchQuery, ignoreCase = true)
+        }
 
     Surface(
         color = MaterialTheme.colorScheme.background,
@@ -231,16 +260,31 @@ fun ChatInboxScreen(
                     ) {
                         Column(
                             modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
                                 text = "Nhắn tin riêng nhanh (Không cần vào trang phòng trọ):",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp
                             )
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            OutlinedTextField(
+                                value = userSearchQuery,
+                                onValueChange = { userSearchQuery = it },
+                                placeholder = { Text("Tìm tên, @username, SĐT...", fontSize = 12.sp) },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Filled.Search,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                singleLine = true,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.horizontalScroll(rememberScrollState())
                             ) {
                                 otherUsers.forEach { target ->
                                     val pairIds = listOf(currentUser.id, target.id).sorted()
@@ -263,8 +307,9 @@ fun ChatInboxScreen(
                                         },
                                         label = {
                                             Text(
-                                                text = target.fullName.take(22),
-                                                fontSize = 11.sp
+                                                text = "${target.fullName} (@${target.username})",
+                                                fontSize = 12.sp,
+                                                maxLines = 1
                                             )
                                         }
                                     )

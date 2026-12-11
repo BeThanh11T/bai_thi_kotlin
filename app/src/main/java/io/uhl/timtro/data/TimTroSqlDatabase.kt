@@ -427,6 +427,7 @@ class TimTroSqlDatabase(context: Context) :
                 totalRows++
             }
 
+            db.delete("rooms", null, null)
             rooms.forEach { r ->
                 val distEncoded = r.distancesByUniversity.entries.joinToString(";") { "${it.key}=${it.value}" }
                 val imagesEncoded = r.imagesBase64.joinToString("|||")

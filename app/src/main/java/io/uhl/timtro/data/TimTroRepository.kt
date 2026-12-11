@@ -11,7 +11,9 @@ import androidx.compose.runtime.setValue
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Source
 import com.google.firebase.storage.FirebaseStorage
 import java.util.Calendar
 import java.util.UUID
@@ -79,6 +81,8 @@ class TimTroRepository(private val context: Context) {
     var currentUser by mutableStateOf(UserProfile())
         private set
 
+    private var listenersAttached = false
+
     init {
         val savedUsers = sqlDb.loadAllUsers()
         if (savedUsers.isNotEmpty()) {
@@ -116,7 +120,8 @@ class TimTroRepository(private val context: Context) {
             tryConnectFirebase()
         } else {
             seedInitialData()
-            pushAllDemoDataToSqlAndFirebase()
+            saveLocalSqlOnly()
+            tryConnectFirebase()
         }
 
         // Khôi phục trường đã chọn và phiên đăng nhập khi xoá đa nhiệm mở lại app
@@ -538,13 +543,18 @@ class TimTroRepository(private val context: Context) {
         )
     }
 
+    fun saveLocalSqlOnly(): Int {
+        val count = sqlDb.saveAllDataToSql(users, rooms, bookings, reviews, messages, reports)
+        sqlStatusMessage = sqlDb.getSqlTableSummary()
+        return count
+    }
+
     /**
-     * Đẩy toàn bộ dữ liệu hiện tại vào SQLite (timtro_sql.db) và Google Firebase Firestore
+     * Chỉ dùng khi cơ sở dữ liệu Cloud Firestore hoàn toàn trống lần đầu tiên
      */
     fun pushAllDemoDataToSqlAndFirebase(): Int {
-        val insertedCount = sqlDb.saveAllDataToSql(users, rooms, bookings, reviews, messages, reports)
-        sqlStatusMessage = sqlDb.getSqlTableSummary()
-        tryConnectFirebase()
+        val insertedCount = saveLocalSqlOnly()
+        syncAllToFirestore()
         return insertedCount
     }
 
@@ -563,9 +573,22 @@ class TimTroRepository(private val context: Context) {
         }
     }
 
+    private fun completeLoginSession(profile: UserProfile) {
+        updateUserInList(profile)
+        currentUser = profile
+        isLoggedIn = true
+        prefs.edit()
+            .putBoolean("is_logged_in", true)
+            .putString("logged_in_user_id", profile.id)
+            .apply()
+        saveLocalSqlOnly()
+    }
+
     /**
-     * Đăng nhập hỗ trợ cả tài khoản trong SQL (admin/112233, sinhvien/123456...)
-     * LẪN tài khoản Email/Password tạo trực tiếp trên Firebase Authentication (ví dụ admin@bethanh11t.shop)
+     * Đăng nhập đồng bộ đa thiết bị:
+     * 1. Kiểm tra danh sách tài khoản đã đồng bộ trên máy
+     * 2. Truy vấn trực tiếp bảng `users` trên Cloud Firestore để đăng nhập tài khoản đã đăng ký từ máy khác
+     * 3. Hỗ trợ thêm tài khoản tạo trên Firebase Authentication
      */
     fun loginWithFirebaseOrLocal(
         usernameOrEmail: String,
@@ -574,57 +597,52 @@ class TimTroRepository(private val context: Context) {
     ) {
         val cleanUser = usernameOrEmail.trim()
         val cleanPass = passwordInput.trim()
-        val matched = users.find {
+        if (cleanUser.isBlank() || cleanPass.isBlank()) {
+            onResult(null, "Vui lòng nhập đầy đủ tên đăng nhập và mật khẩu!")
+            return
+        }
+
+        val matchedLocal = users.find {
             (it.username.equals(cleanUser, ignoreCase = true) ||
                 it.email.equals(cleanUser, ignoreCase = true)) &&
                 it.password == cleanPass
         }
-        if (matched != null) {
-            currentUser = matched
-            isLoggedIn = true
-            prefs.edit()
-                .putBoolean("is_logged_in", true)
-                .putString("logged_in_user_id", matched.id)
-                .apply()
-            onResult(matched, null)
+        if (matchedLocal != null) {
+            completeLoginSession(matchedLocal)
+            onResult(matchedLocal, null)
             return
         }
 
-        // Nếu nhập email đã tạo trên Firebase Console -> Authentication -> Users (VD: admin@bethanh11t.shop)
-        if (cleanUser.contains("@") && isFirebaseConnected) {
+        // Truy vấn trực tiếp Cloud Firestore để lấy tài khoản vừa đăng ký ở máy khác
+        if (isFirebaseConnected && isNetworkAvailable()) {
             try {
-                FirebaseAuth.getInstance()
-                    .signInWithEmailAndPassword(cleanUser, cleanPass)
-                    .addOnCompleteListener { task ->
-                        if (task.isSuccessful) {
-                            val fbUser = task.result?.user
-                            val isEmailAdmin = cleanUser.startsWith("admin", ignoreCase = true)
-                            val role = if (isEmailAdmin) UserRole.ADMIN else UserRole.STUDENT
-                            val existingByEmail = users.find { it.email.equals(cleanUser, ignoreCase = true) }
-                            val profile = existingByEmail?.copy(password = cleanPass) ?: UserProfile(
-                                id = fbUser?.uid ?: "fb_${UUID.randomUUID().toString().take(8)}",
-                                username = cleanUser.substringBefore("@"),
-                                password = cleanPass,
-                                fullName = if (isEmailAdmin) "Admin Firebase ($cleanUser)" else cleanUser.substringBefore("@"),
-                                email = cleanUser,
-                                phone = "0900112233",
-                                role = role,
-                                landlordVerified = isEmailAdmin,
-                                studentCardVerified = isEmailAdmin,
-                                verificationStatus = if (isEmailAdmin) VerificationStatus.APPROVED else VerificationStatus.NONE,
-                                createdByAdmin = "Firebase Auth"
-                            )
-                            updateUserInList(profile)
-                            currentUser = profile
-                            isLoggedIn = true
-                            prefs.edit()
-                                .putBoolean("is_logged_in", true)
-                                .putString("logged_in_user_id", profile.id)
-                                .apply()
-                            pushAllDemoDataToSqlAndFirebase()
-                            onResult(profile, null)
+                val db = FirebaseFirestore.getInstance()
+                val source = if (isNetworkAvailable()) Source.SERVER else Source.DEFAULT
+                db.collection("users").get(source)
+                    .addOnSuccessListener { snap ->
+                        val cloudUsers = snap.documents.mapNotNull { docToUser(it) }
+                        if (cloudUsers.isNotEmpty()) {
+                            mergeCloudUsersIntoLocal(cloudUsers)
+                        }
+                        val matchedCloud = users.find {
+                            (it.username.equals(cleanUser, ignoreCase = true) ||
+                                it.email.equals(cleanUser, ignoreCase = true)) &&
+                                it.password == cleanPass
+                        }
+                        if (matchedCloud != null) {
+                            completeLoginSession(matchedCloud)
+                            onResult(matchedCloud, null)
+                        } else if (cleanUser.contains("@")) {
+                            signInViaFirebaseAuthFallback(cleanUser, cleanPass, onResult)
                         } else {
-                            onResult(null, "Sai tài khoản hoặc mật khẩu Firebase Auth: ${task.exception?.localizedMessage ?: ""}")
+                            onResult(null, "Sai tên đăng nhập hoặc mật khẩu!")
+                        }
+                    }
+                    .addOnFailureListener {
+                        if (cleanUser.contains("@")) {
+                            signInViaFirebaseAuthFallback(cleanUser, cleanPass, onResult)
+                        } else {
+                            onResult(null, "Không thể kiểm tra tài khoản trên Cloud: ${it.localizedMessage ?: "Lỗi mạng"}")
                         }
                     }
                 return
@@ -632,7 +650,55 @@ class TimTroRepository(private val context: Context) {
             }
         }
 
-        onResult(null, "Sai tên đăng nhập hoặc mật khẩu! (Admin: admin / 112233 hoặc email trên Firebase Auth)")
+        if (cleanUser.contains("@") && isFirebaseConnected) {
+            signInViaFirebaseAuthFallback(cleanUser, cleanPass, onResult)
+            return
+        }
+
+        onResult(
+            null,
+            if (!isNetworkAvailable()) "Thiết bị đang Offline và tài khoản chưa có trên máy này!"
+            else "Sai tên đăng nhập hoặc mật khẩu!"
+        )
+    }
+
+    private fun signInViaFirebaseAuthFallback(
+        cleanEmail: String,
+        cleanPass: String,
+        onResult: (UserProfile?, String?) -> Unit
+    ) {
+        try {
+            FirebaseAuth.getInstance()
+                .signInWithEmailAndPassword(cleanEmail, cleanPass)
+                .addOnCompleteListener { task ->
+                    if (task.isSuccessful) {
+                        val fbUser = task.result?.user
+                        val isEmailAdmin = cleanEmail.startsWith("admin", ignoreCase = true)
+                        val role = if (isEmailAdmin) UserRole.ADMIN else UserRole.STUDENT
+                        val existingByEmail = users.find { it.email.equals(cleanEmail, ignoreCase = true) }
+                        val profile = existingByEmail?.copy(password = cleanPass) ?: UserProfile(
+                            id = fbUser?.uid ?: "fb_${UUID.randomUUID().toString().take(8)}",
+                            username = cleanEmail.substringBefore("@"),
+                            password = cleanPass,
+                            fullName = if (isEmailAdmin) "Admin ($cleanEmail)" else cleanEmail.substringBefore("@"),
+                            email = cleanEmail,
+                            phone = "0900112233",
+                            role = role,
+                            landlordVerified = isEmailAdmin,
+                            studentCardVerified = isEmailAdmin,
+                            verificationStatus = if (isEmailAdmin) VerificationStatus.APPROVED else VerificationStatus.NONE,
+                            createdByAdmin = "Firebase Auth"
+                        )
+                        completeLoginSession(profile)
+                        upsertUserToFirestore(profile)
+                        onResult(profile, null)
+                    } else {
+                        onResult(null, "Sai tài khoản hoặc mật khẩu!")
+                    }
+                }
+        } catch (e: Exception) {
+            onResult(null, "Lỗi xác thực: ${e.localizedMessage ?: ""}")
+        }
     }
 
     fun logout() {
@@ -664,11 +730,11 @@ class TimTroRepository(private val context: Context) {
             return Result.failure(IllegalArgumentException("Tên đăng nhập '$uName' đã tồn tại"))
         }
         val newAdmin = UserProfile(
-            id = "admin_${UUID.randomUUID().toString().take(8)}",
+            id = "admin_${uName.lowercase().replace(Regex("[^a-z0-9_]"), "_")}",
             username = uName,
             password = uPass,
             fullName = fullName.trim().ifBlank { "Admin $uName" },
-            email = "$uName@timtro.uhl.io",
+            email = if (uName.contains("@")) uName else "$uName@timtro.uhl.io",
             phone = phone.trim().ifBlank { "0900112233" },
             role = UserRole.ADMIN,
             landlordVerified = true,
@@ -677,19 +743,20 @@ class TimTroRepository(private val context: Context) {
             createdByAdmin = currentUser.username
         )
         users.add(0, newAdmin)
+        saveLocalSqlOnly()
+        upsertUserToFirestore(newAdmin)
         if (isFirebaseConnected && uPass.length >= 6) {
             try {
-                val emailForFb = if (uName.contains("@")) uName else "$uName@bethanh11t.shop"
-                FirebaseAuth.getInstance().createUserWithEmailAndPassword(emailForFb, uPass)
+                FirebaseAuth.getInstance().createUserWithEmailAndPassword(newAdmin.email, uPass)
             } catch (_: Exception) {
             }
         }
-        pushAllDemoDataToSqlAndFirebase()
         return Result.success(newAdmin)
     }
 
     /**
-     * Đăng ký tài khoản Sinh viên hoặc Chủ trọ mới từ màn hình Đăng nhập
+     * Đăng ký tài khoản Sinh viên hoặc Chủ trọ mới và đồng bộ ngay lên Cloud Firestore
+     * để đăng nhập được trên mọi thiết bị khác
      */
     fun registerUserAccount(
         username: String,
@@ -699,21 +766,31 @@ class TimTroRepository(private val context: Context) {
         phone: String,
         role: UserRole
     ): Result<UserProfile> {
-        // Không cho phép tự đăng ký quyền ADMIN từ màn hình người dùng thường
         val safeRole = if (role == UserRole.ADMIN) UserRole.STUDENT else role
         val uName = username.trim()
+        val cleanEmail = email.trim().ifBlank { "$uName@daihochalong.edu.vn" }
         if (uName.isBlank() || password.isBlank()) {
             return Result.failure(IllegalArgumentException("Vui lòng nhập tên đăng nhập và mật khẩu"))
         }
-        if (users.any { it.username.equals(uName, ignoreCase = true) }) {
-            return Result.failure(IllegalArgumentException("Tên đăng nhập '$uName' đã tồn tại"))
+        if (users.any {
+                it.username.equals(uName, ignoreCase = true) ||
+                    (email.isNotBlank() && it.email.equals(cleanEmail, ignoreCase = true))
+            }
+        ) {
+            return Result.failure(IllegalArgumentException("Tên đăng nhập hoặc Email đã tồn tại"))
+        }
+        val deterministicId = "user_${uName.lowercase().replace(Regex("[^a-z0-9_]"), "_")}"
+        val finalId = if (users.any { it.id == deterministicId }) {
+            "${deterministicId}_${UUID.randomUUID().toString().take(4)}"
+        } else {
+            deterministicId
         }
         val newUser = UserProfile(
-            id = "user_${UUID.randomUUID().toString().take(8)}",
+            id = finalId,
             username = uName,
             password = password.trim(),
             fullName = fullName.trim().ifBlank { uName },
-            email = email.trim().ifBlank { "$uName@daihochalong.edu.vn" },
+            email = cleanEmail,
             phone = phone.trim().ifBlank { "0901234567" },
             role = safeRole,
             landlordVerified = false,
@@ -721,19 +798,14 @@ class TimTroRepository(private val context: Context) {
             verificationStatus = VerificationStatus.NONE
         )
         users.add(0, newUser)
-        currentUser = newUser
-        isLoggedIn = true
-        prefs.edit()
-            .putBoolean("is_logged_in", true)
-            .putString("logged_in_user_id", newUser.id)
-            .apply()
+        completeLoginSession(newUser)
+        upsertUserToFirestore(newUser)
         if (isFirebaseConnected && newUser.password.length >= 6) {
             try {
                 FirebaseAuth.getInstance().createUserWithEmailAndPassword(newUser.email, newUser.password)
             } catch (_: Exception) {
             }
         }
-        pushAllDemoDataToSqlAndFirebase()
         return Result.success(newUser)
     }
 
@@ -742,15 +814,16 @@ class TimTroRepository(private val context: Context) {
             val apps = FirebaseApp.getApps(context)
             if (apps.isNotEmpty()) {
                 isFirebaseConnected = true
-                firebaseStatusMessage = "Đã kết nối Google Firebase (${FirebaseApp.getInstance().options.projectId})"
-                syncAllToFirestore()
+                val projectId = FirebaseApp.getInstance().options.projectId ?: "bethanh11t-22e50"
+                firebaseStatusMessage = "☁ Đã kết nối Cloud Firestore ($projectId) — Đồng bộ thời gian thực"
+                startRealtimeFirestoreListeners()
             } else {
                 isFirebaseConnected = false
-                firebaseStatusMessage = "Đã lưu SQL cục bộ (${sqlDb.getSqlTableSummary()})"
+                firebaseStatusMessage = "Chế độ SQL cục bộ (${sqlDb.getSqlTableSummary()})"
             }
         } catch (e: Exception) {
             isFirebaseConnected = false
-            firebaseStatusMessage = "Đã lưu SQL cục bộ (${sqlDb.getSqlTableSummary()})"
+            firebaseStatusMessage = "Chế độ SQL cục bộ (${sqlDb.getSqlTableSummary()})"
         }
     }
 
@@ -771,8 +844,8 @@ class TimTroRepository(private val context: Context) {
                 FirebaseApp.initializeApp(context, options)
             }
             isFirebaseConnected = true
-            firebaseStatusMessage = "Đã kết nối Firebase Firestore & SQL ($projectId)"
-            syncAllToFirestore()
+            firebaseStatusMessage = "☁ Đã kết nối Cloud Firestore ($projectId) — Đồng bộ thời gian thực"
+            startRealtimeFirestoreListeners()
             true
         } catch (e: Exception) {
             firebaseStatusMessage = "Lỗi kết nối Firebase: ${e.message}"
@@ -780,96 +853,477 @@ class TimTroRepository(private val context: Context) {
         }
     }
 
+    private fun userToMap(user: UserProfile): Map<String, Any> = mapOf(
+        "id" to user.id,
+        "username" to user.username,
+        "password" to user.password,
+        "fullName" to user.fullName,
+        "email" to user.email,
+        "phone" to user.phone,
+        "role" to user.role.name,
+        "landlordVerified" to user.landlordVerified,
+        "studentCardVerified" to user.studentCardVerified,
+        "verificationStatus" to user.verificationStatus.name,
+        "studentIdCode" to user.studentIdCode,
+        "studentUniversityName" to user.studentUniversityName,
+        "studentCardImageBase64" to user.studentCardImageBase64,
+        "landlordAddressProof" to user.landlordAddressProof,
+        "createdByAdmin" to user.createdByAdmin
+    )
+
+    private fun docToUser(doc: DocumentSnapshot): UserProfile? {
+        return try {
+            val id = doc.getString("id")?.ifBlank { doc.id } ?: doc.id
+            val username = doc.getString("username") ?: return null
+            val roleStr = doc.getString("role") ?: UserRole.STUDENT.name
+            val statusStr = doc.getString("verificationStatus") ?: VerificationStatus.NONE.name
+            UserProfile(
+                id = id,
+                username = username,
+                password = doc.getString("password") ?: "123456",
+                fullName = doc.getString("fullName") ?: username,
+                email = doc.getString("email") ?: "",
+                phone = doc.getString("phone") ?: "",
+                role = runCatching { UserRole.valueOf(roleStr) }.getOrDefault(UserRole.STUDENT),
+                landlordVerified = doc.getBoolean("landlordVerified") ?: false,
+                studentCardVerified = doc.getBoolean("studentCardVerified") ?: false,
+                verificationStatus = runCatching { VerificationStatus.valueOf(statusStr) }
+                    .getOrDefault(VerificationStatus.NONE),
+                studentIdCode = doc.getString("studentIdCode") ?: "",
+                studentUniversityName = doc.getString("studentUniversityName") ?: "",
+                studentCardImageBase64 = doc.getString("studentCardImageBase64") ?: "",
+                landlordAddressProof = doc.getString("landlordAddressProof") ?: "",
+                createdByAdmin = doc.getString("createdByAdmin") ?: ""
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun roomToMap(room: RoomListing): Map<String, Any> = mapOf(
+        "id" to room.id,
+        "title" to room.title,
+        "sellerId" to room.sellerId,
+        "sellerName" to room.sellerName,
+        "sellerPhone" to room.sellerPhone,
+        "sellerIsVerifiedLandlord" to room.sellerIsVerifiedLandlord,
+        "sellerIsVerifiedStudent" to room.sellerIsVerifiedStudent,
+        "listingType" to room.listingType.name,
+        "priceMillion" to room.priceMillion,
+        "distancesByUniversity" to room.distancesByUniversity,
+        "withLandlord" to room.withLandlord,
+        "maxOccupants" to room.maxOccupants,
+        "areaM2" to room.areaM2,
+        "minContractMonths" to room.minContractMonths,
+        "availableRooms" to room.availableRooms,
+        "address" to room.address,
+        "description" to room.description,
+        "amenities" to room.amenities.map { it.name },
+        "amenityStarCount" to room.amenityStarCount,
+        "electricityCost" to room.electricityCost,
+        "waterCost" to room.waterCost,
+        "trashCost" to room.trashCost,
+        "internetCost" to room.internetCost,
+        "otherCosts" to room.otherCosts,
+        "imagesBase64" to room.imagesBase64,
+        "visualPaletteIndex" to room.visualPaletteIndex,
+        "createdAtMillis" to room.createdAtMillis
+    )
+
+    private fun docToRoom(doc: DocumentSnapshot): RoomListing? {
+        return try {
+            val id = doc.getString("id")?.ifBlank { doc.id } ?: doc.id
+            val title = doc.getString("title") ?: return null
+            val typeStr = doc.getString("listingType") ?: ListingType.LANDLORD_RENTAL.name
+            val rawDist = doc.get("distancesByUniversity") as? Map<*, *>
+            val distMap = rawDist?.mapNotNull { (k, v) ->
+                val key = k as? String ?: return@mapNotNull null
+                val num = (v as? Number)?.toDouble() ?: v?.toString()?.toDoubleOrNull()
+                if (num != null) key to num else null
+            }?.toMap() ?: emptyMap()
+
+            val rawAmenities = doc.get("amenities") as? List<*>
+            val parsedAmenities = rawAmenities?.mapNotNull { item ->
+                val name = item as? String ?: return@mapNotNull null
+                runCatching { Amenity.valueOf(name) }.getOrNull()
+            } ?: emptyList()
+
+            val rawImages = doc.get("imagesBase64") as? List<*>
+            val parsedImages = rawImages?.mapNotNull { it as? String } ?: emptyList()
+
+            RoomListing(
+                id = id,
+                title = title,
+                sellerId = doc.getString("sellerId") ?: "",
+                sellerName = doc.getString("sellerName") ?: "",
+                sellerPhone = doc.getString("sellerPhone") ?: "",
+                sellerIsVerifiedLandlord = doc.getBoolean("sellerIsVerifiedLandlord") ?: false,
+                sellerIsVerifiedStudent = doc.getBoolean("sellerIsVerifiedStudent") ?: false,
+                listingType = runCatching { ListingType.valueOf(typeStr) }.getOrDefault(ListingType.LANDLORD_RENTAL),
+                priceMillion = doc.getDouble("priceMillion") ?: 1.8,
+                distancesByUniversity = distMap,
+                withLandlord = doc.getBoolean("withLandlord") ?: false,
+                maxOccupants = (doc.getLong("maxOccupants") ?: 2L).toInt(),
+                areaM2 = (doc.getLong("areaM2") ?: 22L).toInt(),
+                minContractMonths = (doc.getLong("minContractMonths") ?: 6L).toInt(),
+                availableRooms = (doc.getLong("availableRooms") ?: 1L).toInt(),
+                address = doc.getString("address") ?: "",
+                description = doc.getString("description") ?: "",
+                amenities = parsedAmenities,
+                electricityCost = doc.getString("electricityCost") ?: "3.500đ / kWh",
+                waterCost = doc.getString("waterCost") ?: "60.000đ / người/tháng",
+                trashCost = doc.getString("trashCost") ?: "15.000đ / phòng/tháng",
+                internetCost = doc.getString("internetCost") ?: "50.000đ / phòng/tháng",
+                otherCosts = doc.getString("otherCosts") ?: "",
+                imagesBase64 = parsedImages,
+                visualPaletteIndex = (doc.getLong("visualPaletteIndex") ?: 0L).toInt(),
+                createdAtMillis = doc.getLong("createdAtMillis") ?: 0L
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun bookingToMap(b: BookingHold): Map<String, Any> = mapOf(
+        "id" to b.id,
+        "roomId" to b.roomId,
+        "roomTitle" to b.roomTitle,
+        "buyerId" to b.buyerId,
+        "buyerName" to b.buyerName,
+        "buyerPhone" to b.buyerPhone,
+        "sellerId" to b.sellerId,
+        "sellerName" to b.sellerName,
+        "createdAtMillis" to b.createdAtMillis,
+        "expiresAtMillis" to b.expiresAtMillis,
+        "status" to b.status.name
+    )
+
+    private fun docToBooking(doc: DocumentSnapshot): BookingHold? {
+        return try {
+            val id = doc.getString("id")?.ifBlank { doc.id } ?: doc.id
+            val roomId = doc.getString("roomId") ?: return null
+            val statusStr = doc.getString("status") ?: BookingStatus.PENDING_24H.name
+            BookingHold(
+                id = id,
+                roomId = roomId,
+                roomTitle = doc.getString("roomTitle") ?: "",
+                buyerId = doc.getString("buyerId") ?: "",
+                buyerName = doc.getString("buyerName") ?: "",
+                buyerPhone = doc.getString("buyerPhone") ?: "",
+                sellerId = doc.getString("sellerId") ?: "",
+                sellerName = doc.getString("sellerName") ?: "",
+                createdAtMillis = doc.getLong("createdAtMillis") ?: 0L,
+                expiresAtMillis = doc.getLong("expiresAtMillis") ?: 0L,
+                status = runCatching { BookingStatus.valueOf(statusStr) }.getOrDefault(BookingStatus.PENDING_24H)
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun reviewToMap(r: SellerReview): Map<String, Any> = mapOf(
+        "id" to r.id,
+        "sellerId" to r.sellerId,
+        "roomId" to r.roomId,
+        "reviewerId" to r.reviewerId,
+        "reviewerName" to r.reviewerName,
+        "isAnonymous" to r.isAnonymous,
+        "rating" to r.rating,
+        "comment" to r.comment,
+        "roomTitle" to r.roomTitle,
+        "createdAtMillis" to r.createdAtMillis
+    )
+
+    private fun docToReview(doc: DocumentSnapshot): SellerReview? {
+        return try {
+            val id = doc.getString("id")?.ifBlank { doc.id } ?: doc.id
+            val sellerId = doc.getString("sellerId") ?: return null
+            SellerReview(
+                id = id,
+                sellerId = sellerId,
+                roomId = doc.getString("roomId") ?: "",
+                reviewerId = doc.getString("reviewerId") ?: "",
+                reviewerName = doc.getString("reviewerName") ?: "",
+                isAnonymous = doc.getBoolean("isAnonymous") ?: false,
+                rating = (doc.getLong("rating") ?: 5L).toInt(),
+                comment = doc.getString("comment") ?: "",
+                roomTitle = doc.getString("roomTitle") ?: "",
+                createdAtMillis = doc.getLong("createdAtMillis") ?: 0L
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun messageToMap(m: ChatMessage): Map<String, Any> = mapOf(
+        "id" to m.id,
+        "roomId" to m.roomId,
+        "roomTitle" to m.roomTitle,
+        "senderId" to m.senderId,
+        "senderName" to m.senderName,
+        "receiverId" to m.receiverId,
+        "receiverName" to m.receiverName,
+        "content" to m.content,
+        "timestampMillis" to m.timestampMillis,
+        "sendStatus" to m.sendStatus
+    )
+
+    private fun docToMessage(doc: DocumentSnapshot): ChatMessage? {
+        return try {
+            val id = doc.getString("id")?.ifBlank { doc.id } ?: doc.id
+            val roomId = doc.getString("roomId") ?: return null
+            ChatMessage(
+                id = id,
+                roomId = roomId,
+                roomTitle = doc.getString("roomTitle") ?: "",
+                senderId = doc.getString("senderId") ?: "",
+                senderName = doc.getString("senderName") ?: "",
+                receiverId = doc.getString("receiverId") ?: "",
+                receiverName = doc.getString("receiverName") ?: "",
+                content = doc.getString("content") ?: "",
+                timestampMillis = doc.getLong("timestampMillis") ?: 0L,
+                sendStatus = doc.getString("sendStatus") ?: "SENT"
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun reportToMap(rep: RoomReport): Map<String, Any> = mapOf(
+        "id" to rep.id,
+        "roomId" to rep.roomId,
+        "roomTitle" to rep.roomTitle,
+        "sellerId" to rep.sellerId,
+        "reporterId" to rep.reporterId,
+        "reporterName" to rep.reporterName,
+        "reason" to rep.reason,
+        "description" to rep.description,
+        "evidenceImageBase64" to rep.evidenceImageBase64,
+        "status" to rep.status,
+        "createdAtMillis" to rep.createdAtMillis
+    )
+
+    private fun docToReport(doc: DocumentSnapshot): RoomReport? {
+        return try {
+            val id = doc.getString("id")?.ifBlank { doc.id } ?: doc.id
+            val roomId = doc.getString("roomId") ?: return null
+            RoomReport(
+                id = id,
+                roomId = roomId,
+                roomTitle = doc.getString("roomTitle") ?: "",
+                sellerId = doc.getString("sellerId") ?: "",
+                reporterId = doc.getString("reporterId") ?: "",
+                reporterName = doc.getString("reporterName") ?: "",
+                reason = doc.getString("reason") ?: "",
+                description = doc.getString("description") ?: "",
+                evidenceImageBase64 = doc.getString("evidenceImageBase64") ?: "",
+                status = doc.getString("status") ?: "PENDING",
+                createdAtMillis = doc.getLong("createdAtMillis") ?: 0L
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun upsertUserToFirestore(user: UserProfile) {
+        if (!isFirebaseConnected) return
+        runCatching {
+            FirebaseFirestore.getInstance().collection("users").document(user.id).set(userToMap(user))
+        }
+    }
+
+    private fun upsertRoomToFirestore(room: RoomListing) {
+        if (!isFirebaseConnected) return
+        runCatching {
+            FirebaseFirestore.getInstance().collection("rooms").document(room.id).set(roomToMap(room))
+        }
+    }
+
+    private fun upsertBookingToFirestore(booking: BookingHold) {
+        if (!isFirebaseConnected) return
+        runCatching {
+            FirebaseFirestore.getInstance().collection("bookings").document(booking.id).set(bookingToMap(booking))
+        }
+    }
+
+    private fun upsertReviewToFirestore(review: SellerReview) {
+        if (!isFirebaseConnected) return
+        runCatching {
+            FirebaseFirestore.getInstance().collection("reviews").document(review.id).set(reviewToMap(review))
+        }
+    }
+
+    private fun upsertMessageToFirestore(msg: ChatMessage) {
+        if (!isFirebaseConnected || msg.sendStatus != "SENT") return
+        runCatching {
+            FirebaseFirestore.getInstance().collection("messages").document(msg.id).set(messageToMap(msg))
+        }
+    }
+
+    private fun upsertReportToFirestore(rep: RoomReport) {
+        if (!isFirebaseConnected) return
+        runCatching {
+            FirebaseFirestore.getInstance().collection("reports").document(rep.id).set(reportToMap(rep))
+        }
+    }
+
+    private fun mergeCloudUsersIntoLocal(cloudUsers: List<UserProfile>) {
+        if (cloudUsers.isEmpty()) return
+        val cloudById = cloudUsers.associateBy { it.id }
+        val localOnly = users.filter { !cloudById.containsKey(it.id) }
+        // Đẩy các tài khoản tạo cục bộ chưa có trên Cloud lên Firestore để máy khác đăng nhập được
+        localOnly.forEach { upsertUserToFirestore(it) }
+
+        val merged = cloudUsers + localOnly
+        users.clear()
+        users.addAll(merged)
+
+        // Cập nhật trạng thái tài khoản đang đăng nhập theo thời gian thực (VD: vừa được Admin cấp tích xanh / duyệt thẻ SV)
+        val savedLoggedIn = prefs.getBoolean("is_logged_in", false)
+        val savedUserId = prefs.getString("logged_in_user_id", null)
+        if (isLoggedIn) {
+            users.find { it.id == currentUser.id }?.let { currentUser = it }
+        } else if (savedLoggedIn && savedUserId != null) {
+            users.find { it.id == savedUserId }?.let {
+                currentUser = it
+                isLoggedIn = true
+            }
+        }
+        saveLocalSqlOnly()
+    }
+
     /**
-     * Đồng bộ toàn bộ dữ liệu các bảng (users, rooms, bookings, reviews, messages) lên Cloud Firestore
+     * Lắng nghe dữ liệu thời gian thực 2 chiều từ Cloud Firestore cho cả 6 bảng:
+     * users, rooms, bookings, reviews, messages (kể cả CSKH), reports (tố cáo)
+     */
+    private fun startRealtimeFirestoreListeners() {
+        if (!isFirebaseConnected || listenersAttached) return
+        listenersAttached = true
+        try {
+            val db = FirebaseFirestore.getInstance()
+
+            // Khởi tạo dữ liệu lên Cloud nếu project Firestore mới tạo chưa có bảng users
+            db.collection("users").get().addOnSuccessListener { snap ->
+                if (snap.isEmpty) {
+                    syncAllToFirestore()
+                } else {
+                    val cloudIds = snap.documents.map { it.id }.toSet()
+                    users.filter { it.id !in cloudIds }.forEach { upsertUserToFirestore(it) }
+                }
+            }.addOnFailureListener { err ->
+                firebaseStatusMessage = "⚠ Firestore chưa mở quyền đọc/ghi: ${err.localizedMessage ?: ""}"
+            }
+
+            // Đẩy các tin nhắn / tố cáo / đơn giữ chỗ cục bộ chưa có trên Cloud lên hệ thống
+            db.collection("messages").get().addOnSuccessListener { snap ->
+                val cloudIds = snap.documents.map { it.id }.toSet()
+                messages.filter { it.sendStatus == "SENT" && it.id !in cloudIds }
+                    .forEach { upsertMessageToFirestore(it) }
+            }
+            db.collection("reports").get().addOnSuccessListener { snap ->
+                val cloudIds = snap.documents.map { it.id }.toSet()
+                reports.filter { it.id !in cloudIds }.forEach { upsertReportToFirestore(it) }
+            }
+            db.collection("bookings").get().addOnSuccessListener { snap ->
+                val cloudIds = snap.documents.map { it.id }.toSet()
+                bookings.filter { it.id !in cloudIds }.forEach { upsertBookingToFirestore(it) }
+            }
+            db.collection("reviews").get().addOnSuccessListener { snap ->
+                val cloudIds = snap.documents.map { it.id }.toSet()
+                reviews.filter { it.id !in cloudIds }.forEach { upsertReviewToFirestore(it) }
+            }
+
+            // 1. Listener bảng users
+            db.collection("users").addSnapshotListener { snap, err ->
+                if (err != null) {
+                    firebaseStatusMessage = "⚠ Lỗi đồng bộ Firestore: ${err.localizedMessage ?: ""}"
+                    return@addSnapshotListener
+                }
+                if (snap != null && !snap.isEmpty) {
+                    val cloudUsers = snap.documents.mapNotNull { docToUser(it) }
+                    mergeCloudUsersIntoLocal(cloudUsers)
+                    firebaseStatusMessage = "☁ Đã đồng bộ Cloud thời gian thực (${users.size} TK • ${rooms.size} trọ)"
+                }
+            }
+
+            // 2. Listener bảng rooms (hỗ trợ cả thêm, sửa, xoá bài trọ trên mọi máy)
+            db.collection("rooms").addSnapshotListener { snap, _ ->
+                if (snap != null && !snap.isEmpty) {
+                    val cloudRooms = snap.documents.mapNotNull { docToRoom(it) }
+                        .sortedByDescending { it.createdAtMillis }
+                    rooms.clear()
+                    rooms.addAll(cloudRooms)
+                    saveLocalSqlOnly()
+                }
+            }
+
+            // 3. Listener bảng bookings (giữ chỗ 24h)
+            db.collection("bookings").addSnapshotListener { snap, _ ->
+                if (snap != null && !snap.isEmpty) {
+                    val cloudBookings = snap.documents.mapNotNull { docToBooking(it) }
+                        .sortedByDescending { it.createdAtMillis }
+                    bookings.clear()
+                    bookings.addAll(cloudBookings)
+                    saveLocalSqlOnly()
+                }
+            }
+
+            // 4. Listener bảng reviews (đánh giá phòng & người bán)
+            db.collection("reviews").addSnapshotListener { snap, _ ->
+                if (snap != null && !snap.isEmpty) {
+                    val cloudReviews = snap.documents.mapNotNull { docToReview(it) }
+                        .sortedByDescending { it.createdAtMillis }
+                    reviews.clear()
+                    reviews.addAll(cloudReviews)
+                    saveLocalSqlOnly()
+                }
+            }
+
+            // 5. Listener bảng messages (Chat phòng, Chat riêng & Chat CSKH gửi về Admin)
+            db.collection("messages").addSnapshotListener { snap, _ ->
+                if (snap != null) {
+                    val cloudMsgs = snap.documents.mapNotNull { docToMessage(it) }
+                    val cloudIds = cloudMsgs.map { it.id }.toSet()
+                    val localFailed = messages.filter {
+                        it.sendStatus == "FAILED_OFFLINE" && it.id !in cloudIds
+                    }
+                    val combined = (cloudMsgs + localFailed).sortedBy { it.timestampMillis }
+                    if (combined.isNotEmpty()) {
+                        messages.clear()
+                        messages.addAll(combined)
+                        saveLocalSqlOnly()
+                    }
+                }
+            }
+
+            // 6. Listener bảng reports (Đơn tố cáo kèm bằng chứng gửi về đầu trang Admin)
+            db.collection("reports").addSnapshotListener { snap, _ ->
+                if (snap != null) {
+                    val cloudReports = snap.documents.mapNotNull { docToReport(it) }
+                        .sortedByDescending { it.createdAtMillis }
+                    if (cloudReports.isNotEmpty() || reports.isNotEmpty()) {
+                        reports.clear()
+                        reports.addAll(cloudReports)
+                        saveLocalSqlOnly()
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    /**
+     * Đồng bộ toàn bộ dữ liệu khởi tạo ban đầu lên Cloud Firestore
      */
     fun syncAllToFirestore() {
         if (!isFirebaseConnected) return
         try {
-            val db = FirebaseFirestore.getInstance()
-            users.forEach { user ->
-                db.collection("users").document(user.id).set(
-                    mapOf(
-                        "id" to user.id,
-                        "username" to user.username,
-                        "password" to user.password,
-                        "fullName" to user.fullName,
-                        "email" to user.email,
-                        "phone" to user.phone,
-                        "role" to user.role.name,
-                        "landlordVerified" to user.landlordVerified,
-                        "studentCardVerified" to user.studentCardVerified,
-                        "verificationStatus" to user.verificationStatus.name,
-                        "studentIdCode" to user.studentIdCode,
-                        "studentUniversityName" to user.studentUniversityName,
-                        "studentCardImageBase64" to user.studentCardImageBase64,
-                        "landlordAddressProof" to user.landlordAddressProof,
-                        "createdByAdmin" to user.createdByAdmin
-                    )
-                )
-            }
-            rooms.forEach { room ->
-                db.collection("rooms").document(room.id).set(
-                    mapOf(
-                        "id" to room.id,
-                        "title" to room.title,
-                        "sellerId" to room.sellerId,
-                        "sellerName" to room.sellerName,
-                        "sellerPhone" to room.sellerPhone,
-                        "sellerIsVerifiedLandlord" to room.sellerIsVerifiedLandlord,
-                        "sellerIsVerifiedStudent" to room.sellerIsVerifiedStudent,
-                        "listingType" to room.listingType.name,
-                        "priceMillion" to room.priceMillion,
-                        "distancesByUniversity" to room.distancesByUniversity,
-                        "withLandlord" to room.withLandlord,
-                        "maxOccupants" to room.maxOccupants,
-                        "areaM2" to room.areaM2,
-                        "address" to room.address,
-                        "description" to room.description,
-                        "amenities" to room.amenities.map { it.name },
-                        "amenityStarCount" to room.amenityStarCount,
-                        "electricityCost" to room.electricityCost,
-                        "waterCost" to room.waterCost,
-                        "trashCost" to room.trashCost,
-                        "internetCost" to room.internetCost,
-                        "otherCosts" to room.otherCosts,
-                        "imagesBase64" to room.imagesBase64,
-                        "createdAtMillis" to room.createdAtMillis
-                    )
-                )
-            }
-            bookings.forEach { b ->
-                db.collection("bookings").document(b.id).set(
-                    mapOf(
-                        "id" to b.id,
-                        "roomId" to b.roomId,
-                        "roomTitle" to b.roomTitle,
-                        "buyerId" to b.buyerId,
-                        "buyerName" to b.buyerName,
-                        "buyerPhone" to b.buyerPhone,
-                        "sellerId" to b.sellerId,
-                        "sellerName" to b.sellerName,
-                        "createdAtMillis" to b.createdAtMillis,
-                        "expiresAtMillis" to b.expiresAtMillis,
-                        "status" to b.status.name
-                    )
-                )
-            }
-            reviews.forEach { r ->
-                db.collection("reviews").document(r.id).set(
-                    mapOf(
-                        "id" to r.id,
-                        "sellerId" to r.sellerId,
-                        "reviewerId" to r.reviewerId,
-                        "reviewerName" to r.reviewerName,
-                        "isAnonymous" to r.isAnonymous,
-                        "rating" to r.rating,
-                        "comment" to r.comment,
-                        "roomTitle" to r.roomTitle,
-                        "createdAtMillis" to r.createdAtMillis
-                    )
-                )
-            }
+            users.forEach { upsertUserToFirestore(it) }
+            rooms.forEach { upsertRoomToFirestore(it) }
+            bookings.forEach { upsertBookingToFirestore(it) }
+            reviews.forEach { upsertReviewToFirestore(it) }
+            messages.filter { it.sendStatus == "SENT" }.forEach { upsertMessageToFirestore(it) }
+            reports.forEach { upsertReportToFirestore(it) }
         } catch (_: Exception) {
         }
     }
@@ -898,8 +1352,9 @@ class TimTroRepository(private val context: Context) {
             studentCardVerified = false
         )
         updateUserInList(updated)
+        saveLocalSqlOnly()
+        upsertUserToFirestore(updated)
         uploadImageToFirebaseStorageIfAvailable("student_cards/${updated.id}.jpg", cardImageBase64)
-        pushAllDemoDataToSqlAndFirebase()
     }
 
     fun submitLandlordVerification(addressProof: String) {
@@ -910,7 +1365,8 @@ class TimTroRepository(private val context: Context) {
             landlordVerified = false
         )
         updateUserInList(updated)
-        pushAllDemoDataToSqlAndFirebase()
+        saveLocalSqlOnly()
+        upsertUserToFirestore(updated)
     }
 
     /**
@@ -931,16 +1387,19 @@ class TimTroRepository(private val context: Context) {
             UserRole.ADMIN -> target
         }
         updateUserInList(updated)
+        upsertUserToFirestore(updated)
 
         for (i in rooms.indices) {
             if (rooms[i].sellerId == userId) {
-                rooms[i] = rooms[i].copy(
+                val updatedRoom = rooms[i].copy(
                     sellerIsVerifiedLandlord = updated.landlordVerified,
                     sellerIsVerifiedStudent = updated.studentCardVerified
                 )
+                rooms[i] = updatedRoom
+                upsertRoomToFirestore(updatedRoom)
             }
         }
-        pushAllDemoDataToSqlAndFirebase()
+        saveLocalSqlOnly()
     }
 
     fun adminRejectVerification(userId: String) {
@@ -952,7 +1411,19 @@ class TimTroRepository(private val context: Context) {
             verificationStatus = VerificationStatus.REJECTED
         )
         updateUserInList(updated)
-        pushAllDemoDataToSqlAndFirebase()
+        upsertUserToFirestore(updated)
+
+        for (i in rooms.indices) {
+            if (rooms[i].sellerId == userId) {
+                val updatedRoom = rooms[i].copy(
+                    sellerIsVerifiedLandlord = false,
+                    sellerIsVerifiedStudent = false
+                )
+                rooms[i] = updatedRoom
+                upsertRoomToFirestore(updatedRoom)
+            }
+        }
+        saveLocalSqlOnly()
     }
 
     private fun updateUserInList(updated: UserProfile) {
@@ -1031,7 +1502,8 @@ class TimTroRepository(private val context: Context) {
         finalImages.firstOrNull()?.let { img ->
             uploadImageToFirebaseStorageIfAvailable("rooms/${newRoom.id}_0.jpg", img)
         }
-        pushAllDemoDataToSqlAndFirebase()
+        saveLocalSqlOnly()
+        upsertRoomToFirestore(newRoom)
         return newRoom
     }
 
@@ -1046,7 +1518,8 @@ class TimTroRepository(private val context: Context) {
         val idx = rooms.indexOfFirst { it.id == updated.id }
         if (idx < 0) return false
         rooms[idx] = updated
-        pushAllDemoDataToSqlAndFirebase()
+        saveLocalSqlOnly()
+        upsertRoomToFirestore(updated)
         return true
     }
 
@@ -1122,7 +1595,8 @@ class TimTroRepository(private val context: Context) {
             status = BookingStatus.PENDING_24H
         )
         bookings.add(0, booking)
-        pushAllDemoDataToSqlAndFirebase()
+        saveLocalSqlOnly()
+        upsertBookingToFirestore(booking)
         return Result.success(booking)
     }
 
@@ -1137,12 +1611,16 @@ class TimTroRepository(private val context: Context) {
             return false
         }
         if (item.effectiveStatus() == BookingStatus.EXPIRED_24H) {
-            bookings[idx] = item.copy(status = BookingStatus.EXPIRED_24H)
-            pushAllDemoDataToSqlAndFirebase()
+            val expired = item.copy(status = BookingStatus.EXPIRED_24H)
+            bookings[idx] = expired
+            saveLocalSqlOnly()
+            upsertBookingToFirestore(expired)
             return false
         }
-        bookings[idx] = item.copy(status = BookingStatus.CONFIRMED)
-        pushAllDemoDataToSqlAndFirebase()
+        val confirmed = item.copy(status = BookingStatus.CONFIRMED)
+        bookings[idx] = confirmed
+        saveLocalSqlOnly()
+        upsertBookingToFirestore(confirmed)
         return true
     }
 
@@ -1151,8 +1629,10 @@ class TimTroRepository(private val context: Context) {
         if (idx < 0) return
         val item = bookings[idx]
         if (currentUser.id == item.buyerId || currentUser.id == item.sellerId || currentUser.role == UserRole.ADMIN) {
-            bookings[idx] = item.copy(status = BookingStatus.CANCELLED)
-            pushAllDemoDataToSqlAndFirebase()
+            val cancelled = item.copy(status = BookingStatus.CANCELLED)
+            bookings[idx] = cancelled
+            saveLocalSqlOnly()
+            upsertBookingToFirestore(cancelled)
         }
     }
 
@@ -1193,7 +1673,8 @@ class TimTroRepository(private val context: Context) {
             roomTitle = room.title
         )
         reviews.add(0, review)
-        pushAllDemoDataToSqlAndFirebase()
+        saveLocalSqlOnly()
+        upsertReviewToFirestore(review)
         return review
     }
 
@@ -1221,12 +1702,13 @@ class TimTroRepository(private val context: Context) {
             roomTitle = rentedBooking?.roomTitle ?: "Phòng đã thuê"
         )
         reviews.add(0, review)
-        pushAllDemoDataToSqlAndFirebase()
+        saveLocalSqlOnly()
+        upsertReviewToFirestore(review)
         return review
     }
 
     /**
-     * Gửi tố cáo phòng trọ kèm hình ảnh bằng chứng
+     * Gửi tố cáo phòng trọ kèm hình ảnh bằng chứng (đồng bộ trực tiếp lên đầu trang Admin)
      */
     fun submitRoomReport(
         room: RoomListing,
@@ -1247,13 +1729,8 @@ class TimTroRepository(private val context: Context) {
             status = "PENDING"
         )
         reports.add(0, report)
-        pushAllDemoDataToSqlAndFirebase()
-        if (isFirebaseConnected) {
-            try {
-                FirebaseFirestore.getInstance().collection("reports").document(report.id).set(report)
-            } catch (_: Exception) {
-            }
-        }
+        saveLocalSqlOnly()
+        upsertReportToFirestore(report)
         return report
     }
 
@@ -1261,8 +1738,10 @@ class TimTroRepository(private val context: Context) {
         if (currentUser.role != UserRole.ADMIN) return
         val idx = reports.indexOfFirst { it.id == reportId }
         if (idx < 0) return
-        reports[idx] = reports[idx].copy(status = "RESOLVED")
-        pushAllDemoDataToSqlAndFirebase()
+        val resolved = reports[idx].copy(status = "RESOLVED")
+        reports[idx] = resolved
+        saveLocalSqlOnly()
+        upsertReportToFirestore(resolved)
     }
 
     /**
@@ -1290,15 +1769,9 @@ class TimTroRepository(private val context: Context) {
             sendStatus = if (online) "SENT" else "FAILED_OFFLINE"
         )
         messages.add(msg)
-        pushAllDemoDataToSqlAndFirebase()
-        if (online && isFirebaseConnected) {
-            try {
-                FirebaseFirestore.getInstance()
-                    .collection("messages")
-                    .document(msg.id)
-                    .set(msg)
-            } catch (_: Exception) {
-            }
+        saveLocalSqlOnly()
+        if (online) {
+            upsertMessageToFirestore(msg)
         }
         return online
     }
@@ -1312,16 +1785,8 @@ class TimTroRepository(private val context: Context) {
             timestampMillis = System.currentTimeMillis()
         )
         messages[idx] = updated
-        pushAllDemoDataToSqlAndFirebase()
-        if (isFirebaseConnected) {
-            try {
-                FirebaseFirestore.getInstance()
-                    .collection("messages")
-                    .document(updated.id)
-                    .set(updated)
-            } catch (_: Exception) {
-            }
-        }
+        saveLocalSqlOnly()
+        upsertMessageToFirestore(updated)
         return true
     }
 
