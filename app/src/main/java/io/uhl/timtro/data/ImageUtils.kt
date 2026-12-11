@@ -85,39 +85,39 @@ object ImageUtils {
 
         // Dải tiêu đề trên
         paint.color = Color.parseColor("#F5B041")
-        canvas.drawRect(0f, 92f, width.toFloat(), 100f, paint)
+        canvas.drawRect(0f, 108f, width.toFloat(), 116f, paint)
 
         paint.color = Color.WHITE
-        paint.textSize = 24f
+        paint.textSize = 23f
         paint.isFakeBoldText = true
-        canvas.drawText(universityName.uppercase().take(34), 28f, 46f, paint)
+        canvas.drawText(universityName.uppercase().take(34), 28f, 58f, paint)
 
-        paint.textSize = 20f
+        paint.textSize = 19f
         paint.color = Color.parseColor("#AED6F1")
-        canvas.drawText("THẺ SINH VIÊN / STUDENT ID CARD", 28f, 78f, paint)
+        canvas.drawText("THẺ SINH VIÊN / STUDENT ID CARD", 28f, 90f, paint)
 
         // Khung ảnh chân dung SV
         paint.color = Color.parseColor("#D6EAF8")
-        canvas.drawRoundRect(RectF(32f, 130f, 190f, 330f), 16f, 16f, paint)
+        canvas.drawRoundRect(RectF(32f, 140f, 190f, 340f), 16f, 16f, paint)
         paint.color = Color.parseColor("#2E86C1")
-        canvas.drawCircle(111f, 195f, 36f, paint)
-        canvas.drawRoundRect(RectF(61f, 242f, 161f, 318f), 28f, 28f, paint)
+        canvas.drawCircle(111f, 205f, 36f, paint)
+        canvas.drawRoundRect(RectF(61f, 252f, 161f, 328f), 28f, 28f, paint)
 
         // Thông tin sinh viên
         paint.color = Color.WHITE
-        paint.textSize = 26f
-        paint.isFakeBoldText = true
-        canvas.drawText("Họ tên: ${studentName.ifBlank { "Nguyễn Văn An" }}", 220f, 175f, paint)
-
         paint.textSize = 24f
-        paint.color = Color.parseColor("#F9E79F")
-        canvas.drawText("MSSV: ${studentCode.ifBlank { "UHL2024089" }}", 220f, 225f, paint)
+        paint.isFakeBoldText = true
+        canvas.drawText("Họ tên: ${studentName.ifBlank { "Nguyễn Văn An" }}", 216f, 185f, paint)
 
-        paint.textSize = 20f
+        paint.textSize = 23f
+        paint.color = Color.parseColor("#F9E79F")
+        canvas.drawText("MSSV: ${studentCode.ifBlank { "UHL2024089" }}", 216f, 232f, paint)
+
+        paint.textSize = 19f
         paint.isFakeBoldText = false
         paint.color = Color.parseColor("#EBF5FB")
-        canvas.drawText("Khoa: Công nghệ thông tin", 220f, 270f, paint)
-        canvas.drawText("Khóa: 2023 - 2027 • Chính quy", 220f, 308f, paint)
+        canvas.drawText("Khoa: Công nghệ thông tin", 216f, 276f, paint)
+        canvas.drawText("Khóa: 2023 - 2027 • Chính quy", 216f, 314f, paint)
 
         return bitmapToBase64(bmp, quality = 80)
     }

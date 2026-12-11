@@ -104,6 +104,8 @@ data class RoomListing(
     val withLandlord: Boolean = false, // true = Chung chủ, false = Không chung chủ
     val maxOccupants: Int = 2,
     val areaM2: Int = 22,
+    val minContractMonths: Int = 6, // Giới hạn tối thiểu thời gian hợp đồng thuê trọ (tháng)
+    val availableRooms: Int = 1, // Số lượng phòng trống
     val address: String = "",
     val description: String = "",
     val amenities: List<Amenity> = emptyList(), // Mỗi tiêu chí tiện ích = 1 sao khi hiển thị
@@ -192,6 +194,7 @@ data class BookingHold(
 data class SellerReview(
     val id: String = "",
     val sellerId: String = "",
+    val roomId: String = "",
     val reviewerId: String = "",
     val reviewerName: String = "",
     val isAnonymous: Boolean = false,
@@ -213,5 +216,20 @@ data class ChatMessage(
     val receiverId: String = "",
     val receiverName: String = "",
     val content: String = "",
-    val timestampMillis: Long = System.currentTimeMillis()
+    val timestampMillis: Long = System.currentTimeMillis(),
+    val sendStatus: String = "SENT" // "SENT" hoặc "FAILED_OFFLINE"
+)
+
+data class RoomReport(
+    val id: String = "",
+    val roomId: String = "",
+    val roomTitle: String = "",
+    val sellerId: String = "",
+    val reporterId: String = "",
+    val reporterName: String = "",
+    val reason: String = "",
+    val description: String = "",
+    val evidenceImageBase64: String = "",
+    val status: String = "PENDING", // "PENDING", "RESOLVED"
+    val createdAtMillis: Long = System.currentTimeMillis()
 )

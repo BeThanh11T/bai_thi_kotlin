@@ -178,6 +178,7 @@ fun Base64OrFallbackImage(
     base64: String?,
     fallbackTitle: String,
     paletteIndex: Int = 0,
+    contentScale: ContentScale = ContentScale.Crop,
     modifier: Modifier = Modifier
 ) {
     val imageBitmap = remember(base64) {
@@ -187,7 +188,7 @@ fun Base64OrFallbackImage(
         Image(
             bitmap = imageBitmap,
             contentDescription = fallbackTitle,
-            contentScale = ContentScale.Crop,
+            contentScale = contentScale,
             modifier = modifier
         )
     } else {
@@ -369,9 +370,11 @@ fun RoomListItemCard(
                         )
                     }
                     Text(
-                        text = "• Tối đa ${room.maxOccupants} người",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = "• Tối đa ${room.maxOccupants}ng • Còn ${room.availableRooms}p • HĐ≥${room.minContractMonths}th",
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

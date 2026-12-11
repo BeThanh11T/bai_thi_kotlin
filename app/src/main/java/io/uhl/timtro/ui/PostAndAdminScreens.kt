@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,10 +31,12 @@ import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -367,6 +370,8 @@ fun PostAndVerifyScreen(
     var distanceKmText by remember { mutableStateOf("0.8") }
     var maxOccupantsText by remember { mutableStateOf("2") }
     var areaM2Text by remember { mutableStateOf("22") }
+    var minContractMonthsText by remember { mutableStateOf("6") }
+    var availableRoomsText by remember { mutableStateOf("2") }
     var withLandlord by remember { mutableStateOf(false) }
     var addressText by remember { mutableStateOf("Ngõ 258 Bạch Đằng, Nam Khê, Uông Bí") }
     var descriptionText by remember { mutableStateOf("Phòng thoáng mát, an ninh tốt, đầy đủ tiện nghi cho sinh viên.") }
@@ -409,29 +414,28 @@ fun PostAndVerifyScreen(
                 shape = RoundedCornerShape(14.dp),
                 colors = CardDefaults.cardColors(
                     containerColor = if (currentUser.studentCardVerified) {
-                        Color(0xFFDCFCE7)
+                        PassStudentGreen.copy(alpha = 0.14f)
                     } else {
-                        Color(0xFFFEF3C7)
+                        MaterialTheme.colorScheme.surfaceVariant
                     }
                 ),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
                     modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Filled.Badge,
                             contentDescription = null,
-                            tint = Color(0xFF1E293B)
+                            tint = MaterialTheme.colorScheme.primary
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "Xác minh Thẻ Sinh Viên để đăng bài Pass lại trọ",
                             fontWeight = FontWeight.ExtraBold,
-                            fontSize = 15.sp,
-                            color = Color(0xFF1E293B)
+                            fontSize = 15.sp
                         )
                     }
 
@@ -440,13 +444,13 @@ fun PostAndVerifyScreen(
                             text = "✓ Thẻ sinh viên của bạn (MSSV: ${currentUser.studentIdCode}) đã được Admin duyệt! Bạn có thể đăng bài pass lại trọ bên dưới.",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFF166534)
+                            color = PassStudentGreen
                         )
                     } else {
                         Text(
                             text = "Quy định: Sinh viên muốn đăng bài pass lại trọ phải tải lên ảnh Thẻ sinh viên. Sau khi gửi, tài khoản Admin sẽ kiểm tra và duyệt thẻ của bạn.",
                             fontSize = 13.sp,
-                            color = Color(0xFF92400E)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
 
                         OutlinedTextField(
@@ -468,12 +472,13 @@ fun PostAndVerifyScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(175.dp)
+                                    .aspectRatio(1.6f)
                                     .clip(RoundedCornerShape(12.dp))
                             ) {
                                 Base64OrFallbackImage(
                                     base64 = studentCardBase64,
                                     fallbackTitle = "Thẻ sinh viên",
+                                    contentScale = ContentScale.Fit,
                                     modifier = Modifier.fillMaxSize()
                                 )
                             }
@@ -682,6 +687,23 @@ fun PostAndVerifyScreen(
                         )
                     }
 
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = minContractMonthsText,
+                            onValueChange = { minContractMonthsText = it },
+                            label = { Text("Hợp đồng tối thiểu (tháng)") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = availableRoomsText,
+                            onValueChange = { availableRoomsText = it },
+                            label = { Text("Số lượng phòng trống") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -839,6 +861,8 @@ fun PostAndVerifyScreen(
                                 withLandlord = withLandlord,
                                 maxOccupants = maxOccupantsText.toIntOrNull() ?: 2,
                                 areaM2 = areaM2Text.toIntOrNull() ?: 22,
+                                minContractMonths = minContractMonthsText.toIntOrNull() ?: 6,
+                                availableRooms = availableRoomsText.toIntOrNull() ?: 1,
                                 address = addressText,
                                 description = descriptionText,
                                 amenities = selectedAmenities.toList(),
@@ -869,7 +893,8 @@ fun PostAndVerifyScreen(
 @Composable
 fun UserAccountScreen(
     repository: TimTroRepository,
-    onRoomClick: (io.uhl.timtro.data.RoomListing) -> Unit = {}
+    onRoomClick: (io.uhl.timtro.data.RoomListing) -> Unit = {},
+    onOpenSupportChat: () -> Unit = {}
 ) {
     val user = repository.currentUser
     val myRooms = repository.rooms.filter { it.sellerId == user.id }
@@ -939,14 +964,13 @@ fun UserAccountScreen(
                         fontSize = 13.sp
                     )
 
-                    Button(
-                        onClick = { repository.logout() },
-                        colors = ButtonDefaults.buttonColors(containerColor = PriceRed),
+                    OutlinedButton(
+                        onClick = onOpenSupportChat,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.SupportAgent, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Đăng xuất tài khoản")
+                        Text("Chat với CSKH (Admin)", fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -954,9 +978,9 @@ fun UserAccountScreen(
 
         item {
             Text(
-                text = "Bài đăng của tôi (${myRooms.size})",
+                text = "Bài đăng của tôi (${myRooms.size}) — Ấn vào để sửa/xoá",
                 fontWeight = FontWeight.Bold,
-                fontSize = 16.sp
+                fontSize = 15.sp
             )
         }
 
@@ -967,6 +991,21 @@ fun UserAccountScreen(
                 selectedUniversityId = selectedUni.id,
                 onClick = { onRoomClick(room) }
             )
+        }
+
+        // Nút Đăng xuất đặt ở cuối tab Tôi
+        item {
+            Spacer(modifier = Modifier.height(8.dp))
+            Button(
+                onClick = { repository.logout() },
+                colors = ButtonDefaults.buttonColors(containerColor = PriceRed),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Đăng xuất tài khoản", fontWeight = FontWeight.Bold)
+            }
         }
     }
 }
@@ -1254,12 +1293,13 @@ fun AdminDashboardScreen(
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .height(145.dp)
+                                                .aspectRatio(1.6f)
                                                 .clip(RoundedCornerShape(10.dp))
                                         ) {
                                             Base64OrFallbackImage(
                                                 base64 = user.studentCardImageBase64,
                                                 fallbackTitle = "Ảnh thẻ SV ${user.fullName}",
+                                                contentScale = ContentScale.Fit,
                                                 modifier = Modifier.fillMaxSize()
                                             )
                                         }
@@ -1297,6 +1337,101 @@ fun AdminDashboardScreen(
                                         onClick = { repository.adminRejectVerification(user.id) }
                                     ) {
                                         Text("Thu hồi / Từ chối", fontSize = 12.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. DANH SÁCH ĐƠN TỐ CÁO KÈM HÌNH ẢNH BẰNG CHỨNG
+        item {
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Flag, contentDescription = null, tint = PriceRed)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Đơn tố cáo vi phạm (${repository.reports.size})",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 16.sp
+                        )
+                    }
+                    if (repository.reports.isEmpty()) {
+                        Text(
+                            text = "Chưa có đơn tố cáo nào.",
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        repository.reports.forEach { rep ->
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "Phòng: ${rep.roomTitle}",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp
+                                    )
+                                    Text(
+                                        text = "Người tố cáo: ${rep.reporterName} • Lý do: ${rep.reason}",
+                                        fontSize = 12.sp,
+                                        color = PriceRed,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    if (rep.description.isNotBlank()) {
+                                        Text(text = "Chi tiết: ${rep.description}", fontSize = 12.sp)
+                                    }
+                                    if (rep.evidenceImageBase64.isNotBlank()) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(140.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                        ) {
+                                            Base64OrFallbackImage(
+                                                base64 = rep.evidenceImageBase64,
+                                                fallbackTitle = "Bằng chứng",
+                                                contentScale = ContentScale.Fit,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        }
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Button(
+                                            onClick = { repository.adminResolveReport(rep.id) },
+                                            enabled = rep.status != "RESOLVED",
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text(
+                                                text = if (rep.status == "RESOLVED") "Đã xử lý" else "Đánh dấu đã xử lý",
+                                                fontSize = 11.sp
+                                            )
+                                        }
+                                        OutlinedButton(
+                                            onClick = {
+                                                repository.deleteRoomListing(rep.roomId)
+                                                repository.adminResolveReport(rep.id)
+                                            },
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = PriceRed),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text("Xoá bài trọ này", fontSize = 11.sp)
+                                        }
                                     }
                                 }
                             }

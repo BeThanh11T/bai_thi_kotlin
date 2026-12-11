@@ -1,6 +1,8 @@
 package io.uhl.timtro.data
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.util.Base64
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -11,6 +13,7 @@ import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.storage.FirebaseStorage
+import java.util.Calendar
 import java.util.UUID
 
 class TimTroRepository(private val context: Context) {
@@ -71,6 +74,7 @@ class TimTroRepository(private val context: Context) {
     val bookings = mutableStateListOf<BookingHold>()
     val reviews = mutableStateListOf<SellerReview>()
     val messages = mutableStateListOf<ChatMessage>()
+    val reports = mutableStateListOf<RoomReport>()
 
     var currentUser by mutableStateOf(UserProfile())
         private set
@@ -86,6 +90,8 @@ class TimTroRepository(private val context: Context) {
             bookings.addAll(sqlDb.loadAllBookings())
             reviews.clear()
             reviews.addAll(sqlDb.loadAllReviews())
+            reports.clear()
+            reports.addAll(sqlDb.loadAllReports())
             val savedMsgs = sqlDb.loadAllMessages()
             if (savedMsgs.isNotEmpty()) {
                 messages.clear()
@@ -536,10 +542,25 @@ class TimTroRepository(private val context: Context) {
      * Đẩy toàn bộ dữ liệu hiện tại vào SQLite (timtro_sql.db) và Google Firebase Firestore
      */
     fun pushAllDemoDataToSqlAndFirebase(): Int {
-        val insertedCount = sqlDb.saveAllDataToSql(users, rooms, bookings, reviews, messages)
+        val insertedCount = sqlDb.saveAllDataToSql(users, rooms, bookings, reviews, messages, reports)
         sqlStatusMessage = sqlDb.getSqlTableSummary()
         tryConnectFirebase()
         return insertedCount
+    }
+
+    /**
+     * Kiểm tra kết nối mạng thực tế trên thiết bị (Wi-Fi / 4G / 5G)
+     */
+    fun isNetworkAvailable(): Boolean {
+        return try {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return false
+            val network = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(network) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        } catch (_: Exception) {
+            false
+        }
     }
 
     /**
@@ -954,6 +975,8 @@ class TimTroRepository(private val context: Context) {
         withLandlord: Boolean,
         maxOccupants: Int,
         areaM2: Int,
+        minContractMonths: Int = 6,
+        availableRooms: Int = 1,
         address: String,
         description: String,
         amenities: List<Amenity>,
@@ -991,6 +1014,8 @@ class TimTroRepository(private val context: Context) {
             withLandlord = withLandlord,
             maxOccupants = maxOccupants,
             areaM2 = areaM2,
+            minContractMonths = minContractMonths.coerceAtLeast(1),
+            availableRooms = availableRooms.coerceAtLeast(0),
             address = address.trim(),
             description = description.trim(),
             amenities = amenities,
@@ -1011,14 +1036,77 @@ class TimTroRepository(private val context: Context) {
     }
 
     /**
+     * Chỉnh sửa thông tin trọ (hình ảnh, tiêu chí, giá tiền, số lượng phòng trống, hợp đồng tối thiểu...)
+     * Chỉ chủ trọ của phòng đó hoặc Admin mới được phép chỉnh sửa.
+     */
+    fun updateRoomListing(updated: RoomListing): Boolean {
+        if (currentUser.id != updated.sellerId && currentUser.role != UserRole.ADMIN) {
+            return false
+        }
+        val idx = rooms.indexOfFirst { it.id == updated.id }
+        if (idx < 0) return false
+        rooms[idx] = updated
+        pushAllDemoDataToSqlAndFirebase()
+        return true
+    }
+
+    /**
+     * Xoá bài đăng phòng trọ (Chỉ chủ trọ của phòng đó hoặc Admin)
+     */
+    fun deleteRoomListing(roomId: String): Boolean {
+        val target = rooms.find { it.id == roomId } ?: return false
+        if (currentUser.id != target.sellerId && currentUser.role != UserRole.ADMIN) {
+            return false
+        }
+        rooms.removeAll { it.id == roomId }
+        sqlDb.deleteRoomFromSql(roomId)
+        if (isFirebaseConnected) {
+            try {
+                FirebaseFirestore.getInstance().collection("rooms").document(roomId).delete()
+            } catch (_: Exception) {
+            }
+        }
+        sqlStatusMessage = sqlDb.getSqlTableSummary()
+        return true
+    }
+
+    /**
      * Đặt thuê trọ để giữ chỗ 24h:
      * - Chủ trọ / Người đăng bài không được tự thuê trọ của chính mình
      * - Tài khoản có vai trò Chủ trọ (LANDLORD) không được đặt thuê trọ
+     * - Giới hạn: 1 ngày chỉ được giữ chỗ tối đa 2 phòng trọ khác nhau!
      */
-    fun createBookingHold24h(room: RoomListing): BookingHold? {
+    fun createBookingHold24hResult(room: RoomListing): Result<BookingHold> {
         if (currentUser.id == room.sellerId || currentUser.role == UserRole.LANDLORD) {
-            return null
+            return Result.failure(IllegalAccessException("Chủ trọ không thể tự đặt thuê phòng trọ."))
         }
+        if (room.availableRooms <= 0) {
+            return Result.failure(IllegalStateException("Phòng trọ này hiện đã hết phòng trống!"))
+        }
+
+        // Kiểm tra giới hạn: trong cùng 1 ngày chỉ được giữ tối đa 2 trọ khác nhau
+        val cal = Calendar.getInstance()
+        cal.set(Calendar.HOUR_OF_DAY, 0)
+        cal.set(Calendar.MINUTE, 0)
+        cal.set(Calendar.SECOND, 0)
+        cal.set(Calendar.MILLISECOND, 0)
+        val startOfTodayMillis = cal.timeInMillis
+
+        val todayDistinctRooms = bookings
+            .filter {
+                it.buyerId == currentUser.id &&
+                    it.createdAtMillis >= startOfTodayMillis &&
+                    it.status != BookingStatus.CANCELLED
+            }
+            .map { it.roomId }
+            .distinct()
+
+        if (todayDistinctRooms.size >= 2 && !todayDistinctRooms.contains(room.id)) {
+            return Result.failure(
+                IllegalStateException("Giới hạn giữ chỗ: Mỗi ngày bạn chỉ được giữ tối đa 2 phòng trọ khác nhau!")
+            )
+        }
+
         val now = System.currentTimeMillis()
         val booking = BookingHold(
             id = "hold_${UUID.randomUUID().toString().take(8)}",
@@ -1035,7 +1123,7 @@ class TimTroRepository(private val context: Context) {
         )
         bookings.add(0, booking)
         pushAllDemoDataToSqlAndFirebase()
-        return booking
+        return Result.success(booking)
     }
 
     /**
@@ -1076,6 +1164,39 @@ class TimTroRepository(private val context: Context) {
         }
     }
 
+    /**
+     * Kiểm tra người dùng đã từng đặt lịch hẹn / giữ chỗ phòng trọ này chưa
+     * (để mở khóa phần đánh giá nhận xét phòng)
+     */
+    fun hasUserBookedRoom(userId: String, roomId: String): Boolean {
+        return bookings.any {
+            it.buyerId == userId && it.roomId == roomId
+        }
+    }
+
+    fun addRoomReview(
+        room: RoomListing,
+        rating: Int,
+        comment: String,
+        isAnonymous: Boolean
+    ): SellerReview? {
+        if (!hasUserBookedRoom(currentUser.id, room.id)) return null
+        val review = SellerReview(
+            id = "rev_${UUID.randomUUID().toString().take(8)}",
+            sellerId = room.sellerId,
+            roomId = room.id,
+            reviewerId = currentUser.id,
+            reviewerName = currentUser.fullName,
+            isAnonymous = isAnonymous,
+            rating = rating.coerceIn(1, 5),
+            comment = comment.trim(),
+            roomTitle = room.title
+        )
+        reviews.add(0, review)
+        pushAllDemoDataToSqlAndFirebase()
+        return review
+    }
+
     fun addSellerReview(
         sellerId: String,
         rating: Int,
@@ -1091,6 +1212,7 @@ class TimTroRepository(private val context: Context) {
         val review = SellerReview(
             id = "rev_${UUID.randomUUID().toString().take(8)}",
             sellerId = sellerId,
+            roomId = rentedBooking?.roomId ?: "",
             reviewerId = currentUser.id,
             reviewerName = currentUser.fullName,
             isAnonymous = isAnonymous,
@@ -1103,21 +1225,73 @@ class TimTroRepository(private val context: Context) {
         return review
     }
 
-    fun sendChatMessage(room: RoomListing, receiverId: String, receiverName: String, content: String) {
-        if (content.isBlank()) return
-        val msg = ChatMessage(
-            id = "msg_${UUID.randomUUID().toString().take(8)}",
+    /**
+     * Gửi tố cáo phòng trọ kèm hình ảnh bằng chứng
+     */
+    fun submitRoomReport(
+        room: RoomListing,
+        reason: String,
+        description: String,
+        evidenceImageBase64: String
+    ): RoomReport {
+        val report = RoomReport(
+            id = "rep_${UUID.randomUUID().toString().take(8)}",
             roomId = room.id,
             roomTitle = room.title,
+            sellerId = room.sellerId,
+            reporterId = currentUser.id,
+            reporterName = currentUser.fullName,
+            reason = reason.trim().ifBlank { "Thông tin sai sự thật / Dấu hiệu lừa đảo" },
+            description = description.trim(),
+            evidenceImageBase64 = evidenceImageBase64,
+            status = "PENDING"
+        )
+        reports.add(0, report)
+        pushAllDemoDataToSqlAndFirebase()
+        if (isFirebaseConnected) {
+            try {
+                FirebaseFirestore.getInstance().collection("reports").document(report.id).set(report)
+            } catch (_: Exception) {
+            }
+        }
+        return report
+    }
+
+    fun adminResolveReport(reportId: String) {
+        if (currentUser.role != UserRole.ADMIN) return
+        val idx = reports.indexOfFirst { it.id == reportId }
+        if (idx < 0) return
+        reports[idx] = reports[idx].copy(status = "RESOLVED")
+        pushAllDemoDataToSqlAndFirebase()
+    }
+
+    /**
+     * Gửi tin nhắn (Hỗ trợ Chat phòng, Chat riêng và Chat với CSKH Admin).
+     * Kiểm tra kết nối mạng: nếu offline -> đánh dấu FAILED_OFFLINE để UI báo lỗi rõ ràng.
+     */
+    fun sendConversationMessage(
+        conversationId: String,
+        conversationTitle: String,
+        receiverId: String,
+        receiverName: String,
+        content: String
+    ): Boolean {
+        if (content.isBlank()) return false
+        val online = isNetworkAvailable()
+        val msg = ChatMessage(
+            id = "msg_${UUID.randomUUID().toString().take(8)}",
+            roomId = conversationId,
+            roomTitle = conversationTitle,
             senderId = currentUser.id,
             senderName = currentUser.fullName,
             receiverId = receiverId,
             receiverName = receiverName,
-            content = content.trim()
+            content = content.trim(),
+            sendStatus = if (online) "SENT" else "FAILED_OFFLINE"
         )
         messages.add(msg)
         pushAllDemoDataToSqlAndFirebase()
-        if (isFirebaseConnected) {
+        if (online && isFirebaseConnected) {
             try {
                 FirebaseFirestore.getInstance()
                     .collection("messages")
@@ -1126,6 +1300,39 @@ class TimTroRepository(private val context: Context) {
             } catch (_: Exception) {
             }
         }
+        return online
+    }
+
+    fun retryFailedMessage(messageId: String): Boolean {
+        val idx = messages.indexOfFirst { it.id == messageId }
+        if (idx < 0) return false
+        if (!isNetworkAvailable()) return false
+        val updated = messages[idx].copy(
+            sendStatus = "SENT",
+            timestampMillis = System.currentTimeMillis()
+        )
+        messages[idx] = updated
+        pushAllDemoDataToSqlAndFirebase()
+        if (isFirebaseConnected) {
+            try {
+                FirebaseFirestore.getInstance()
+                    .collection("messages")
+                    .document(updated.id)
+                    .set(updated)
+            } catch (_: Exception) {
+            }
+        }
+        return true
+    }
+
+    fun sendChatMessage(room: RoomListing, receiverId: String, receiverName: String, content: String): Boolean {
+        return sendConversationMessage(
+            conversationId = room.id,
+            conversationTitle = room.title,
+            receiverId = receiverId,
+            receiverName = receiverName,
+            content = content
+        )
     }
 
     fun getUserById(userId: String): UserProfile? = users.find { it.id == userId }
