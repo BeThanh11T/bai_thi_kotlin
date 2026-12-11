@@ -67,7 +67,7 @@ fun RoomListScreen(
 ) {
     val selectedUni = repository.selectedUniversity ?: repository.universities.first()
     var searchQuery by remember { mutableStateOf("") }
-    var showAdvancedFilters by remember { mutableStateOf(true) }
+    var showAdvancedFilters by remember { mutableStateOf(false) }
 
     var distanceFilter by remember { mutableStateOf(DistanceFilter.ALL) }
     var priceSortOrder by remember { mutableStateOf(PriceSortOrder.NONE) }
@@ -164,46 +164,47 @@ fun RoomListScreen(
             }
         }
 
-        // Ô tìm kiếm + Nút bật/tắt bộ lọc
+        // Ô tìm kiếm + Nút bật/tắt bộ lọc (Mặc định ẩn, chỉ hiện khi ấn Bộ lọc)
         item {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = { Text("Tìm tên trọ, địa chỉ, người bán...", fontSize = 13.sp) },
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f)
-                )
-                AssistChip(
-                    onClick = { showAdvancedFilters = !showAdvancedFilters },
-                    label = { Text(if (showAdvancedFilters) "Ẩn lọc" else "Bộ lọc") },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Filled.FilterList,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                )
-            }
-        }
-
-        // BỘ LỌC TÌM KIẾM CHI TIẾT
-        item {
-            AnimatedVisibility(visible = showAdvancedFilters) {
-                Card(
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                    ),
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("Tìm tên trọ, địa chỉ, người bán...", fontSize = 13.sp) },
+                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    )
+                    AssistChip(
+                        onClick = { showAdvancedFilters = !showAdvancedFilters },
+                        label = { Text(if (showAdvancedFilters) "Ẩn lọc" else "Bộ lọc") },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Filled.FilterList,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    )
+                }
+
+                // BỘ LỌC TÌM KIẾM CHI TIẾT
+                AnimatedVisibility(visible = showAdvancedFilters) {
+                    Card(
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp)
+                    ) {
                     Column(
                         modifier = Modifier.padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -303,6 +304,7 @@ fun RoomListScreen(
                             }
                         }
                     }
+                }
                 }
             }
         }
