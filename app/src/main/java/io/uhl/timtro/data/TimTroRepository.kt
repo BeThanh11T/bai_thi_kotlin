@@ -10,7 +10,6 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.google.firebase.FirebaseApp
-import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
@@ -21,7 +20,6 @@ import java.util.UUID
 
 class TimTroRepository(private val context: Context) {
 
-    val sqlDb = TimTroSqlDatabase(context)
     private val prefs = context.getSharedPreferences("timtro_session_prefs", Context.MODE_PRIVATE)
 
     val universities = listOf(
@@ -83,12 +81,10 @@ class TimTroRepository(private val context: Context) {
     var isLoggedIn by mutableStateOf(false)
         private set
 
-    // Trạng thái kết nối Firebase & SQL
+    // Trạng thái kết nối Cloud Firestore đồng bộ thời gian thực đa thiết bị
     var isFirebaseConnected by mutableStateOf(false)
         private set
-    var firebaseStatusMessage by mutableStateOf("Đang kiểm tra kết nối Firebase (bethanh11t-22e50)...")
-        private set
-    var sqlStatusMessage by mutableStateOf("")
+    var firebaseStatusMessage by mutableStateOf("Đang kết nối Cloud Firestore (bethanh11t-22e50)...")
         private set
 
     val users = mutableStateListOf<UserProfile>()
@@ -100,37 +96,79 @@ class TimTroRepository(private val context: Context) {
 
     private var listenersAttached = false
 
-    init {
-        val savedUsers = sqlDb.loadAllUsers()
-        if (savedUsers.isNotEmpty()) {
-            users.clear()
-            users.addAll(savedUsers)
-            rooms.clear()
-            rooms.addAll(sqlDb.loadAllRooms())
-            bookings.clear()
-            bookings.addAll(sqlDb.loadAllBookings())
-            sqlStatusMessage = sqlDb.getSqlTableSummary()
-            tryConnectFirebase()
-        } else {
-            seedInitialData()
-            saveLocalSqlOnly()
-            tryConnectFirebase()
-        }
+    private val defaultRootAdmin = UserProfile(
+        id = "admin_root",
+        username = "admin",
+        password = "112233",
+        fullName = "Quản Trị Viên Hệ Thống (Admin)",
+        email = "admin@timtro.uhl.io",
+        phone = "0900111222",
+        role = UserRole.ADMIN,
+        landlordVerified = true,
+        studentCardVerified = true,
+        verificationStatus = VerificationStatus.APPROVED,
+        createdByAdmin = "System"
+    )
 
-        // Khôi phục trường đã chọn và phiên đăng nhập khi xoá đa nhiệm mở lại app
+    init {
+        users.add(defaultRootAdmin)
+
+        // Khôi phục trường đã chọn và phiên đăng nhập ngay lập tức khi mở lại app
         val savedUniId = prefs.getString("selected_uni_id", null)
         if (savedUniId != null) {
             selectedUniversity = universities.find { it.id == savedUniId }
         }
-        val savedLoggedIn = prefs.getBoolean("is_logged_in", false)
-        val savedUserId = prefs.getString("logged_in_user_id", null)
-        if (savedLoggedIn && savedUserId != null) {
-            val found = users.find { it.id == savedUserId }
-            if (found != null) {
-                currentUser = found
-                isLoggedIn = true
-            }
+        restoreSessionFromPrefs()?.let { restored ->
+            updateUserInList(restored)
+            currentUser = restored
+            isLoggedIn = true
         }
+
+        tryConnectFirebase()
+    }
+
+    private fun persistSessionToPrefs(profile: UserProfile) {
+        prefs.edit()
+            .putBoolean("is_logged_in", true)
+            .putString("logged_in_user_id", profile.id)
+            .putString("logged_in_username", profile.username)
+            .putString("logged_in_password", profile.password)
+            .putString("logged_in_full_name", profile.fullName)
+            .putString("logged_in_email", profile.email)
+            .putString("logged_in_phone", profile.phone)
+            .putString("logged_in_role", profile.role.name)
+            .putBoolean("logged_in_landlord_verified", profile.landlordVerified)
+            .putBoolean("logged_in_student_verified", profile.studentCardVerified)
+            .putString("logged_in_verify_status", profile.verificationStatus.name)
+            .putString("logged_in_student_code", profile.studentIdCode)
+            .putString("logged_in_student_uni", profile.studentUniversityName)
+            .putString("logged_in_landlord_proof", profile.landlordAddressProof)
+            .apply()
+    }
+
+    private fun restoreSessionFromPrefs(): UserProfile? {
+        if (!prefs.getBoolean("is_logged_in", false)) return null
+        val id = prefs.getString("logged_in_user_id", null) ?: return null
+        val username = prefs.getString("logged_in_username", null) ?: return null
+        val roleStr = prefs.getString("logged_in_role", UserRole.STUDENT.name) ?: UserRole.STUDENT.name
+        val statusStr = prefs.getString("logged_in_verify_status", VerificationStatus.NONE.name)
+            ?: VerificationStatus.NONE.name
+        return UserProfile(
+            id = id,
+            username = username,
+            password = prefs.getString("logged_in_password", "123456") ?: "123456",
+            fullName = prefs.getString("logged_in_full_name", username) ?: username,
+            email = prefs.getString("logged_in_email", "") ?: "",
+            phone = prefs.getString("logged_in_phone", "") ?: "",
+            role = runCatching { UserRole.valueOf(roleStr) }.getOrDefault(UserRole.STUDENT),
+            landlordVerified = prefs.getBoolean("logged_in_landlord_verified", false),
+            studentCardVerified = prefs.getBoolean("logged_in_student_verified", false),
+            verificationStatus = runCatching { VerificationStatus.valueOf(statusStr) }
+                .getOrDefault(VerificationStatus.NONE),
+            studentIdCode = prefs.getString("logged_in_student_code", "") ?: "",
+            studentUniversityName = prefs.getString("logged_in_student_uni", "") ?: "",
+            landlordAddressProof = prefs.getString("logged_in_landlord_proof", "") ?: ""
+        )
     }
 
     fun selectUniversityAndSave(uni: University) {
@@ -139,32 +177,8 @@ class TimTroRepository(private val context: Context) {
     }
 
     private fun seedInitialData() {
-        val sampleCardApproved = ImageUtils.generateSampleStudentCardBase64(
-            studentName = "Trần Minh Ngọc",
-            studentCode = "UHL2104512",
-            universityName = "Trường Đại học Hạ Long"
-        )
-        val sampleCardPending = ImageUtils.generateSampleStudentCardBase64(
-            studentName = "Lê Hoàng Nam",
-            studentCode = "UHL2201198",
-            universityName = "Trường Đại học Hạ Long"
-        )
-
         val initialUsers = listOf(
-            // TÀI KHOẢN ADMIN GỐC: admin / 112233
-            UserProfile(
-                id = "admin_root",
-                username = "admin",
-                password = "112233",
-                fullName = "Quản Trị Viên Hệ Thống (Admin)",
-                email = "admin@timtro.uhl.io",
-                phone = "0900111222",
-                role = UserRole.ADMIN,
-                landlordVerified = true,
-                studentCardVerified = true,
-                verificationStatus = VerificationStatus.APPROVED,
-                createdByAdmin = "System"
-            ),
+            defaultRootAdmin,
             // TÀI KHOẢN SINH VIÊN CHƯA DUYỆT THẺ: sinhvien / 123456
             UserProfile(
                 id = "student_current",
@@ -193,8 +207,7 @@ class TimTroRepository(private val context: Context) {
                 studentCardVerified = true,
                 verificationStatus = VerificationStatus.APPROVED,
                 studentIdCode = "UHL2104512",
-                studentUniversityName = "Trường Đại học Hạ Long",
-                studentCardImageBase64 = sampleCardApproved
+                studentUniversityName = "Trường Đại học Hạ Long"
             ),
             // TÀI KHOẢN SINH VIÊN ĐANG CHỜ ADMIN DUYỆT THẺ: namsv / 123456
             UserProfile(
@@ -209,8 +222,7 @@ class TimTroRepository(private val context: Context) {
                 studentCardVerified = false,
                 verificationStatus = VerificationStatus.PENDING,
                 studentIdCode = "UHL2201198",
-                studentUniversityName = "Trường Đại học Hạ Long",
-                studentCardImageBase64 = sampleCardPending
+                studentUniversityName = "Trường Đại học Hạ Long"
             ),
             // TÀI KHOẢN CHỦ TRỌ ĐÃ CÓ TÍCH XANH: chuhung / 123456
             UserProfile(
@@ -257,7 +269,9 @@ class TimTroRepository(private val context: Context) {
         )
         users.clear()
         users.addAll(initialUsers)
-        currentUser = initialUsers[1] // Mặc định là sinh viên Nguyễn Văn An khi đăng nhập SV
+        if (!isLoggedIn) {
+            currentUser = initialUsers[1]
+        }
 
         val initialRooms = listOf(
             RoomListing(
@@ -296,10 +310,7 @@ class TimTroRepository(private val context: Context) {
                 trashCost = "15.000đ / phòng/tháng",
                 internetCost = "50.000đ / phòng/tháng (Wifi cáp quang)",
                 otherCosts = "Miễn phí gửi 2 xe máy, camera an ninh",
-                imagesBase64 = listOf(
-                    ImageUtils.generateSampleRoomPhotoBase64("Trọ Xanh Khép Kín - Mặt tiền", 0),
-                    ImageUtils.generateSampleRoomPhotoBase64("Không gian bếp & Ban công riêng", 1)
-                ),
+                imagesBase64 = emptyList(),
                 visualPaletteIndex = 0
             ),
             RoomListing(
@@ -336,9 +347,7 @@ class TimTroRepository(private val context: Context) {
                 trashCost = "10.000đ / phòng/tháng",
                 internetCost = "Miễn phí Wifi",
                 otherCosts = "Cọc 1 tháng, vào ở ngay",
-                imagesBase64 = listOf(
-                    ImageUtils.generateSampleRoomPhotoBase64("Pass Phòng Studio SV - Góc học tập", 2)
-                ),
+                imagesBase64 = emptyList(),
                 visualPaletteIndex = 2
             ),
             RoomListing(
@@ -376,9 +385,7 @@ class TimTroRepository(private val context: Context) {
                 trashCost = "20.000đ / tháng",
                 internetCost = "60.000đ / phòng/tháng",
                 otherCosts = "Thang máy + để xe miễn phí",
-                imagesBase64 = listOf(
-                    ImageUtils.generateSampleRoomPhotoBase64("Nhà Trọ Hồng Hải - Ban công riêng", 1)
-                ),
+                imagesBase64 = emptyList(),
                 visualPaletteIndex = 1
             ),
             RoomListing(
@@ -414,9 +421,7 @@ class TimTroRepository(private val context: Context) {
                 trashCost = "Miễn phí",
                 internetCost = "30.000đ / tháng",
                 otherCosts = "Đóng cổng lúc 23h30",
-                imagesBase64 = listOf(
-                    ImageUtils.generateSampleRoomPhotoBase64("Phòng Trọ Gia Đình - Tầng 2", 3)
-                ),
+                imagesBase64 = emptyList(),
                 visualPaletteIndex = 3
             ),
             RoomListing(
@@ -455,9 +460,7 @@ class TimTroRepository(private val context: Context) {
                 trashCost = "20.000đ / phòng/tháng",
                 internetCost = "70.000đ / phòng/tháng",
                 otherCosts = "Miễn phí quản lý",
-                imagesBase64 = listOf(
-                    ImageUtils.generateSampleRoomPhotoBase64("Căn Hộ Mini 35m2 Nhóm 4 SV", 0)
-                ),
+                imagesBase64 = emptyList(),
                 visualPaletteIndex = 0
             )
         )
@@ -482,21 +485,6 @@ class TimTroRepository(private val context: Context) {
         )
     }
 
-    fun saveLocalSqlOnly(): Int {
-        val count = sqlDb.saveAllDataToSql(users, rooms, bookings)
-        sqlStatusMessage = sqlDb.getSqlTableSummary()
-        return count
-    }
-
-    /**
-     * Chỉ dùng khi cơ sở dữ liệu Cloud Firestore hoàn toàn trống lần đầu tiên
-     */
-    fun pushAllDemoDataToSqlAndFirebase(): Int {
-        val insertedCount = saveLocalSqlOnly()
-        syncAllToFirestore()
-        return insertedCount
-    }
-
     /**
      * Kiểm tra kết nối mạng thực tế trên thiết bị (Wi-Fi / 4G / 5G)
      */
@@ -516,11 +504,7 @@ class TimTroRepository(private val context: Context) {
         updateUserInList(profile)
         currentUser = profile
         isLoggedIn = true
-        prefs.edit()
-            .putBoolean("is_logged_in", true)
-            .putString("logged_in_user_id", profile.id)
-            .apply()
-        saveLocalSqlOnly()
+        persistSessionToPrefs(profile)
     }
 
     /**
@@ -682,7 +666,6 @@ class TimTroRepository(private val context: Context) {
             createdByAdmin = currentUser.username
         )
         users.add(0, newAdmin)
-        saveLocalSqlOnly()
         upsertUserToFirestore(newAdmin)
         if (isFirebaseConnected && uPass.length >= 6) {
             try {
@@ -758,37 +741,13 @@ class TimTroRepository(private val context: Context) {
                 startRealtimeFirestoreListeners()
             } else {
                 isFirebaseConnected = false
-                firebaseStatusMessage = "Chế độ SQL cục bộ (${sqlDb.getSqlTableSummary()})"
+                seedInitialData()
+                firebaseStatusMessage = "⚠ Không tìm thấy cấu hình google-services.json"
             }
         } catch (e: Exception) {
             isFirebaseConnected = false
-            firebaseStatusMessage = "Chế độ SQL cục bộ (${sqlDb.getSqlTableSummary()})"
-        }
-    }
-
-    fun connectFirebaseWithManualOptions(
-        projectId: String,
-        applicationId: String,
-        apiKey: String,
-        storageBucket: String
-    ): Boolean {
-        return try {
-            if (FirebaseApp.getApps(context).isEmpty()) {
-                val options = FirebaseOptions.Builder()
-                    .setProjectId(projectId.trim())
-                    .setApplicationId(applicationId.trim())
-                    .setApiKey(apiKey.trim())
-                    .setStorageBucket(storageBucket.trim().ifBlank { "${projectId.trim()}.firebasestorage.app" })
-                    .build()
-                FirebaseApp.initializeApp(context, options)
-            }
-            isFirebaseConnected = true
-            firebaseStatusMessage = "☁ Đã kết nối Cloud Firestore ($projectId) — Đồng bộ thời gian thực"
-            startRealtimeFirestoreListeners()
-            true
-        } catch (e: Exception) {
-            firebaseStatusMessage = "Lỗi kết nối Firebase: ${e.message}"
-            false
+            seedInitialData()
+            firebaseStatusMessage = "⚠ Lỗi khởi tạo Firebase: ${e.localizedMessage ?: ""}"
         }
     }
 
@@ -996,19 +955,22 @@ class TimTroRepository(private val context: Context) {
         val savedLoggedIn = prefs.getBoolean("is_logged_in", false)
         val savedUserId = prefs.getString("logged_in_user_id", null)
         if (isLoggedIn) {
-            users.find { it.id == currentUser.id }?.let { currentUser = it }
+            users.find { it.id == currentUser.id }?.let {
+                currentUser = it
+                persistSessionToPrefs(it)
+            }
         } else if (savedLoggedIn && savedUserId != null) {
             users.find { it.id == savedUserId }?.let {
                 currentUser = it
                 isLoggedIn = true
+                persistSessionToPrefs(it)
             }
         }
-        saveLocalSqlOnly()
     }
 
     /**
      * Lắng nghe dữ liệu thời gian thực 2 chiều từ Cloud Firestore cho 3 bảng cốt lõi:
-     * users, rooms, bookings
+     * users, rooms, bookings (đồng bộ trực tiếp giữa các thiết bị)
      */
     private fun startRealtimeFirestoreListeners() {
         if (!isFirebaseConnected || listenersAttached) return
@@ -1019,19 +981,16 @@ class TimTroRepository(private val context: Context) {
             // Khởi tạo dữ liệu lên Cloud nếu project Firestore mới tạo chưa có bảng users
             db.collection("users").get().addOnSuccessListener { snap ->
                 if (snap.isEmpty) {
+                    seedInitialData()
                     syncAllToFirestore()
                 } else {
                     val cloudIds = snap.documents.map { it.id }.toSet()
-                    users.filter { it.id !in cloudIds }.forEach { upsertUserToFirestore(it) }
+                    if (defaultRootAdmin.id !in cloudIds) {
+                        upsertUserToFirestore(defaultRootAdmin)
+                    }
                 }
             }.addOnFailureListener { err ->
                 firebaseStatusMessage = "⚠ Firestore chưa mở quyền đọc/ghi: ${err.localizedMessage ?: ""}"
-            }
-
-            // Đẩy các đơn giữ chỗ cục bộ chưa có trên Cloud lên hệ thống
-            db.collection("bookings").get().addOnSuccessListener { snap ->
-                val cloudIds = snap.documents.map { it.id }.toSet()
-                bookings.filter { it.id !in cloudIds }.forEach { upsertBookingToFirestore(it) }
             }
 
             // 1. Listener bảng users
@@ -1049,23 +1008,22 @@ class TimTroRepository(private val context: Context) {
 
             // 2. Listener bảng rooms (hỗ trợ cả thêm, sửa, xoá bài trọ trên mọi máy)
             db.collection("rooms").addSnapshotListener { snap, _ ->
-                if (snap != null && !snap.isEmpty) {
+                if (snap != null) {
                     val cloudRooms = snap.documents.mapNotNull { docToRoom(it) }
                         .sortedByDescending { it.createdAtMillis }
                     rooms.clear()
                     rooms.addAll(cloudRooms)
-                    saveLocalSqlOnly()
+                    firebaseStatusMessage = "☁ Đã đồng bộ Cloud thời gian thực (${users.size} TK • ${rooms.size} trọ)"
                 }
             }
 
             // 3. Listener bảng bookings (giữ chỗ 24h)
             db.collection("bookings").addSnapshotListener { snap, _ ->
-                if (snap != null && !snap.isEmpty) {
+                if (snap != null) {
                     val cloudBookings = snap.documents.mapNotNull { docToBooking(it) }
                         .sortedByDescending { it.createdAtMillis }
                     bookings.clear()
                     bookings.addAll(cloudBookings)
-                    saveLocalSqlOnly()
                 }
             }
         } catch (_: Exception) {
@@ -1109,7 +1067,6 @@ class TimTroRepository(private val context: Context) {
             studentCardVerified = false
         )
         updateUserInList(updated)
-        saveLocalSqlOnly()
         upsertUserToFirestore(updated)
         uploadImageToFirebaseStorageIfAvailable("student_cards/${updated.id}.jpg", cardImageBase64)
     }
@@ -1122,7 +1079,6 @@ class TimTroRepository(private val context: Context) {
             landlordVerified = false
         )
         updateUserInList(updated)
-        saveLocalSqlOnly()
         upsertUserToFirestore(updated)
     }
 
@@ -1156,7 +1112,6 @@ class TimTroRepository(private val context: Context) {
                 upsertRoomToFirestore(updatedRoom)
             }
         }
-        saveLocalSqlOnly()
     }
 
     fun adminRejectVerification(userId: String) {
@@ -1180,7 +1135,6 @@ class TimTroRepository(private val context: Context) {
                 upsertRoomToFirestore(updatedRoom)
             }
         }
-        saveLocalSqlOnly()
     }
 
     private fun updateUserInList(updated: UserProfile) {
@@ -1192,6 +1146,9 @@ class TimTroRepository(private val context: Context) {
         }
         if (currentUser.id == updated.id) {
             currentUser = updated
+            if (isLoggedIn) {
+                persistSessionToPrefs(updated)
+            }
         }
     }
 
@@ -1223,11 +1180,6 @@ class TimTroRepository(private val context: Context) {
                 uni.id to (distanceToCurrentUniKm + 3.0)
             }
         }
-        val finalImages = if (imagesBase64.isEmpty()) {
-            listOf(ImageUtils.generateSampleRoomPhotoBase64(title, rooms.size))
-        } else {
-            imagesBase64
-        }
         val newRoom = RoomListing(
             id = "room_${UUID.randomUUID().toString().take(8)}",
             title = title.trim(),
@@ -1252,14 +1204,13 @@ class TimTroRepository(private val context: Context) {
             trashCost = trashCost.trim(),
             internetCost = internetCost.trim(),
             otherCosts = otherCosts.trim(),
-            imagesBase64 = finalImages,
+            imagesBase64 = imagesBase64,
             visualPaletteIndex = rooms.size % 4
         )
         rooms.add(0, newRoom)
-        finalImages.firstOrNull()?.let { img ->
+        imagesBase64.firstOrNull()?.let { img ->
             uploadImageToFirebaseStorageIfAvailable("rooms/${newRoom.id}_0.jpg", img)
         }
-        saveLocalSqlOnly()
         upsertRoomToFirestore(newRoom)
         return newRoom
     }
@@ -1275,7 +1226,6 @@ class TimTroRepository(private val context: Context) {
         val idx = rooms.indexOfFirst { it.id == updated.id }
         if (idx < 0) return false
         rooms[idx] = updated
-        saveLocalSqlOnly()
         upsertRoomToFirestore(updated)
         return true
     }
@@ -1289,14 +1239,12 @@ class TimTroRepository(private val context: Context) {
             return false
         }
         rooms.removeAll { it.id == roomId }
-        sqlDb.deleteRoomFromSql(roomId)
         if (isFirebaseConnected) {
             try {
                 FirebaseFirestore.getInstance().collection("rooms").document(roomId).delete()
             } catch (_: Exception) {
             }
         }
-        sqlStatusMessage = sqlDb.getSqlTableSummary()
         return true
     }
 
@@ -1352,7 +1300,6 @@ class TimTroRepository(private val context: Context) {
             status = BookingStatus.PENDING_24H
         )
         bookings.add(0, booking)
-        saveLocalSqlOnly()
         upsertBookingToFirestore(booking)
         return Result.success(booking)
     }
@@ -1370,13 +1317,11 @@ class TimTroRepository(private val context: Context) {
         if (item.effectiveStatus() == BookingStatus.EXPIRED_24H) {
             val expired = item.copy(status = BookingStatus.EXPIRED_24H)
             bookings[idx] = expired
-            saveLocalSqlOnly()
             upsertBookingToFirestore(expired)
             return false
         }
         val confirmed = item.copy(status = BookingStatus.CONFIRMED)
         bookings[idx] = confirmed
-        saveLocalSqlOnly()
         upsertBookingToFirestore(confirmed)
         return true
     }
@@ -1388,7 +1333,6 @@ class TimTroRepository(private val context: Context) {
         if (currentUser.id == item.buyerId || currentUser.id == item.sellerId || currentUser.role == UserRole.ADMIN) {
             val cancelled = item.copy(status = BookingStatus.CANCELLED)
             bookings[idx] = cancelled
-            saveLocalSqlOnly()
             upsertBookingToFirestore(cancelled)
         }
     }

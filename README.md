@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Bài thi môn Lập trình trên thiết bị di động (Android Kotlin & Jetpack Compose)</b><br/>
-  Phiên bản hiện tại: <code>v1.6</code> • Package: <code>io.uhl.timtro</code>
+  Phiên bản hiện tại: <code>v1.7</code> • Package: <code>io.uhl.timtro</code>
 </p>
 
 ---
@@ -52,9 +52,9 @@
 
 ## Công nghệ & Kiến trúc
 
-- **Ngôn ngữ & UI:** Kotlin, Jetpack Compose, Material Design 3
-- **Cơ sở dữ liệu cục bộ:** SQLite (`timtro_sql.db` — kèm file script [`timtro_demo_database.sql`](timtro_demo_database.sql))
-- **Cloud Backend:** Google Firebase (**Authentication**, **Cloud Firestore**, **Firebase Storage**)
+- **Ngôn ngữ & UI:** Kotlin, Jetpack Compose, Material Design 3 (hỗ trợ bật/tắt thủ công Light / Dark Mode)
+- **Cloud Backend & Đồng bộ đa thiết bị:** Google Firebase (**Authentication**, **Cloud Firestore** đồng bộ thời gian thực 2 chiều + bộ nhớ đệm Offline tự động, **Firebase Storage**)
+- **Hình ảnh thực tế:** Bắt buộc chọn ảnh thật từ thư viện điện thoại khi tải lên Thẻ sinh viên và ảnh phòng trọ (nén tối ưu trước khi đồng bộ Cloud)
 
 ---
 

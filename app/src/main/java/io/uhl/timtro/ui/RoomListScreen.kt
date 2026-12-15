@@ -20,8 +20,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CloudDone
-import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.School
@@ -62,7 +60,6 @@ fun RoomListScreen(
     repository: TimTroRepository,
     onChangeUniversityClick: () -> Unit,
     onRoomClick: (RoomListing) -> Unit,
-    onOpenFirebaseSetup: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val selectedUni = repository.selectedUniversity ?: repository.universities.first()

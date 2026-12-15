@@ -366,7 +366,6 @@ fun TimTroMainApp(repository: TimTroRepository) {
                             onRoomClick = { room ->
                                 activeScreen = ActiveScreen.RoomDetail(room.id)
                             },
-                            onOpenFirebaseSetup = { currentTab = 0 },
                             modifier = Modifier.padding(innerPadding)
                         )
                         2 -> Surface(modifier = Modifier.padding(innerPadding)) {
@@ -386,7 +385,6 @@ fun TimTroMainApp(repository: TimTroRepository) {
                             onRoomClick = { room ->
                                 activeScreen = ActiveScreen.RoomDetail(room.id)
                             },
-                            onOpenFirebaseSetup = {},
                             modifier = Modifier.padding(innerPadding)
                         )
                         1 -> Surface(modifier = Modifier.padding(innerPadding)) {

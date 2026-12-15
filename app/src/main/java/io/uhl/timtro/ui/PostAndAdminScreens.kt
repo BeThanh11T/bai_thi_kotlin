@@ -308,7 +308,7 @@ fun AuthLoginScreen(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
-                    text = "Tài khoản mẫu trong SQL để test phân quyền (Ấn để điền nhanh):",
+                    text = "Tài khoản mẫu trên Cloud để test phân quyền (Ấn để điền nhanh):",
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp
                 )
@@ -389,6 +389,7 @@ fun PostAndVerifyScreen(
         if (uri != null) {
             ImageUtils.uriToCompressedBase64(context, uri)?.let {
                 studentCardBase64 = it
+                verifyBanner = null
             }
         }
     }
@@ -418,6 +419,7 @@ fun PostAndVerifyScreen(
         )
     }
     val roomPhotosBase64 = remember { mutableStateListOf<String>() }
+    var postRoomError by remember { mutableStateOf<String?>(null) }
 
     val roomPhotoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -425,6 +427,7 @@ fun PostAndVerifyScreen(
         if (uri != null) {
             ImageUtils.uriToCompressedBase64(context, uri)?.let {
                 roomPhotosBase64.add(it)
+                postRoomError = null
             }
         }
     }
@@ -512,48 +515,27 @@ fun PostAndVerifyScreen(
                             }
                         }
 
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        OutlinedButton(
+                            onClick = { studentCardPicker.launch("image/*") },
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            OutlinedButton(
-                                onClick = { studentCardPicker.launch("image/*") },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Filled.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Chọn ảnh thẻ SV", fontSize = 12.sp)
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    studentCardBase64 = ImageUtils.generateSampleStudentCardBase64(
-                                        studentName = currentUser.fullName,
-                                        studentCode = studentCodeInput,
-                                        universityName = studentUniInput
-                                    )
-                                },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text("Chụp thẻ SV mẫu", fontSize = 12.sp)
-                            }
+                            Icon(Icons.Filled.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Chọn ảnh Thẻ SV từ thư viện điện thoại", fontSize = 13.sp)
                         }
 
                         Button(
                             onClick = {
-                                val finalCard = studentCardBase64.ifBlank {
-                                    ImageUtils.generateSampleStudentCardBase64(
-                                        studentName = currentUser.fullName,
-                                        studentCode = studentCodeInput,
-                                        universityName = studentUniInput
-                                    )
+                                if (studentCardBase64.isBlank()) {
+                                    verifyBanner = "⚠ Vui lòng chọn ảnh Thẻ sinh viên thật từ thư viện điện thoại trước khi gửi!"
+                                    return@Button
                                 }
-                                studentCardBase64 = finalCard
                                 repository.submitStudentCardForVerification(
                                     studentIdCode = studentCodeInput,
                                     universityName = studentUniInput,
-                                    cardImageBase64 = finalCard
+                                    cardImageBase64 = studentCardBase64
                                 )
-                                verifyBanner = "Đã gửi ảnh thẻ sinh viên thành công! Vui lòng chờ Quản trị viên (Admin) duyệt."
+                                verifyBanner = "✓ Đã gửi ảnh thẻ sinh viên thành công! Vui lòng chờ Quản trị viên (Admin) duyệt."
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -563,11 +545,12 @@ fun PostAndVerifyScreen(
                         }
 
                         if (verifyBanner != null || currentUser.verificationStatus == VerificationStatus.PENDING) {
+                            val bannerText = verifyBanner ?: "Trạng thái hiện tại: Đang chờ Admin xét duyệt ảnh thẻ sinh viên."
                             Text(
-                                text = verifyBanner ?: "Trạng thái hiện tại: Đang chờ Admin xét duyệt ảnh thẻ sinh viên.",
+                                text = bannerText,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFFB45309)
+                                color = if (bannerText.startsWith("⚠")) PriceRed else Color(0xFFB45309)
                             )
                         }
                     }
@@ -822,7 +805,7 @@ fun PostAndVerifyScreen(
                     )
 
                     Text(
-                        text = "Hình ảnh phòng trọ (${roomPhotosBase64.size} ảnh đã chọn):",
+                        text = "Hình ảnh phòng trọ (${roomPhotosBase64.size} ảnh đã chọn từ thư viện):",
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp
                     )
@@ -857,23 +840,34 @@ fun PostAndVerifyScreen(
                         ) {
                             Icon(Icons.Filled.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Chọn ảnh trọ từ máy", fontSize = 12.sp)
+                            Text("Chọn ảnh trọ từ thư viện", fontSize = 12.sp)
                         }
-                        OutlinedButton(
-                            onClick = {
-                                val sampleTitle = roomTitle.ifBlank { "Ảnh phòng trọ mới" }
-                                roomPhotosBase64.add(
-                                    ImageUtils.generateSampleRoomPhotoBase64(sampleTitle, roomPhotosBase64.size)
-                                )
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Thêm ảnh trọ mẫu", fontSize = 12.sp)
+                        if (roomPhotosBase64.isNotEmpty()) {
+                            OutlinedButton(
+                                onClick = { roomPhotosBase64.removeAt(roomPhotosBase64.lastIndex) },
+                                modifier = Modifier.weight(0.75f)
+                            ) {
+                                Text("Xoá ảnh cuối", fontSize = 12.sp)
+                            }
                         }
+                    }
+
+                    if (postRoomError != null) {
+                        Text(
+                            text = postRoomError!!,
+                            color = PriceRed,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
 
                     Button(
                         onClick = {
+                            if (roomPhotosBase64.isEmpty()) {
+                                postRoomError = "⚠ Vui lòng chọn ít nhất 1 ảnh phòng trọ thật từ thư viện điện thoại!"
+                                return@Button
+                            }
+                            postRoomError = null
                             val titleFinal = roomTitle.ifBlank {
                                 if (postType == ListingType.STUDENT_PASS) {
                                     "Pass phòng trọ sinh viên của ${currentUser.fullName}"
