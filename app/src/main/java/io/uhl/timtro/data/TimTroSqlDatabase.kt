@@ -10,10 +10,9 @@ import android.database.sqlite.SQLiteOpenHelper
  * - users (Tài khoản Sinh viên, Chủ trọ tích xanh, Admin — không bao giờ mất khi xoá đa nhiệm)
  * - rooms (Danh sách phòng trọ, khoảng cách, sao tiện ích, chi phí, ảnh)
  * - bookings (Đơn giữ chỗ 24h)
- * - reviews (Đánh giá người bán & ẩn danh)
  */
 class TimTroSqlDatabase(context: Context) :
-    SQLiteOpenHelper(context, "timtro_sql.db", null, 4) {
+    SQLiteOpenHelper(context, "timtro_sql.db", null, 5) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -91,59 +90,6 @@ class TimTroSqlDatabase(context: Context) :
             );
             """.trimIndent()
         )
-
-        db.execSQL(
-            """
-            CREATE TABLE IF NOT EXISTS reviews (
-                id TEXT PRIMARY KEY,
-                seller_id TEXT NOT NULL,
-                room_id TEXT DEFAULT '',
-                reviewer_id TEXT NOT NULL,
-                reviewer_name TEXT NOT NULL,
-                is_anonymous INTEGER DEFAULT 0,
-                rating INTEGER NOT NULL,
-                comment TEXT NOT NULL,
-                room_title TEXT,
-                created_at_millis INTEGER DEFAULT 0,
-                FOREIGN KEY(seller_id) REFERENCES users(id)
-            );
-            """.trimIndent()
-        )
-
-        db.execSQL(
-            """
-            CREATE TABLE IF NOT EXISTS messages (
-                id TEXT PRIMARY KEY,
-                room_id TEXT NOT NULL,
-                room_title TEXT NOT NULL,
-                sender_id TEXT NOT NULL,
-                sender_name TEXT NOT NULL,
-                receiver_id TEXT NOT NULL,
-                receiver_name TEXT NOT NULL,
-                content TEXT NOT NULL,
-                timestamp_millis INTEGER DEFAULT 0,
-                send_status TEXT DEFAULT 'SENT'
-            );
-            """.trimIndent()
-        )
-
-        db.execSQL(
-            """
-            CREATE TABLE IF NOT EXISTS reports (
-                id TEXT PRIMARY KEY,
-                room_id TEXT NOT NULL,
-                room_title TEXT NOT NULL,
-                seller_id TEXT NOT NULL,
-                reporter_id TEXT NOT NULL,
-                reporter_name TEXT NOT NULL,
-                reason TEXT NOT NULL,
-                description TEXT,
-                evidence_image_base64 TEXT,
-                status TEXT DEFAULT 'PENDING',
-                created_at_millis INTEGER DEFAULT 0
-            );
-            """.trimIndent()
-        )
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -156,46 +102,14 @@ class TimTroSqlDatabase(context: Context) :
             db.execSQL("DROP TABLE IF EXISTS users")
             onCreate(db)
         } else {
-            if (oldVersion < 3) {
-                db.execSQL(
-                    """
-                    CREATE TABLE IF NOT EXISTS messages (
-                        id TEXT PRIMARY KEY,
-                        room_id TEXT NOT NULL,
-                        room_title TEXT NOT NULL,
-                        sender_id TEXT NOT NULL,
-                        sender_name TEXT NOT NULL,
-                        receiver_id TEXT NOT NULL,
-                        receiver_name TEXT NOT NULL,
-                        content TEXT NOT NULL,
-                        timestamp_millis INTEGER DEFAULT 0,
-                        send_status TEXT DEFAULT 'SENT'
-                    );
-                    """.trimIndent()
-                )
-            }
             if (oldVersion < 4) {
                 runCatching { db.execSQL("ALTER TABLE rooms ADD COLUMN min_contract_months INTEGER DEFAULT 6") }
                 runCatching { db.execSQL("ALTER TABLE rooms ADD COLUMN available_rooms INTEGER DEFAULT 1") }
-                runCatching { db.execSQL("ALTER TABLE reviews ADD COLUMN room_id TEXT DEFAULT ''") }
-                runCatching { db.execSQL("ALTER TABLE messages ADD COLUMN send_status TEXT DEFAULT 'SENT'") }
-                db.execSQL(
-                    """
-                    CREATE TABLE IF NOT EXISTS reports (
-                        id TEXT PRIMARY KEY,
-                        room_id TEXT NOT NULL,
-                        room_title TEXT NOT NULL,
-                        seller_id TEXT NOT NULL,
-                        reporter_id TEXT NOT NULL,
-                        reporter_name TEXT NOT NULL,
-                        reason TEXT NOT NULL,
-                        description TEXT,
-                        evidence_image_base64 TEXT,
-                        status TEXT DEFAULT 'PENDING',
-                        created_at_millis INTEGER DEFAULT 0
-                    );
-                    """.trimIndent()
-                )
+            }
+            if (oldVersion < 5) {
+                db.execSQL("DROP TABLE IF EXISTS reports")
+                db.execSQL("DROP TABLE IF EXISTS messages")
+                db.execSQL("DROP TABLE IF EXISTS reviews")
             }
         }
     }
@@ -316,79 +230,6 @@ class TimTroSqlDatabase(context: Context) :
         return list
     }
 
-    fun loadAllReviews(): List<SellerReview> {
-        val list = mutableListOf<SellerReview>()
-        val db = readableDatabase
-        val c = db.rawQuery("SELECT * FROM reviews ORDER BY created_at_millis DESC", null)
-        while (c.moveToNext()) {
-            list.add(
-                SellerReview(
-                    id = c.getString(c.getColumnIndexOrThrow("id")) ?: "",
-                    sellerId = c.getString(c.getColumnIndexOrThrow("seller_id")) ?: "",
-                    roomId = c.getColumnIndex("room_id").let { idx -> if (idx >= 0) c.getString(idx) ?: "" else "" },
-                    reviewerId = c.getString(c.getColumnIndexOrThrow("reviewer_id")) ?: "",
-                    reviewerName = c.getString(c.getColumnIndexOrThrow("reviewer_name")) ?: "",
-                    isAnonymous = c.getInt(c.getColumnIndexOrThrow("is_anonymous")) == 1,
-                    rating = c.getInt(c.getColumnIndexOrThrow("rating")),
-                    comment = c.getString(c.getColumnIndexOrThrow("comment")) ?: "",
-                    roomTitle = c.getString(c.getColumnIndexOrThrow("room_title")) ?: "",
-                    createdAtMillis = c.getLong(c.getColumnIndexOrThrow("created_at_millis"))
-                )
-            )
-        }
-        c.close()
-        return list
-    }
-
-    fun loadAllMessages(): List<ChatMessage> {
-        val list = mutableListOf<ChatMessage>()
-        val db = readableDatabase
-        val c = db.rawQuery("SELECT * FROM messages ORDER BY timestamp_millis ASC", null)
-        while (c.moveToNext()) {
-            list.add(
-                ChatMessage(
-                    id = c.getString(c.getColumnIndexOrThrow("id")) ?: "",
-                    roomId = c.getString(c.getColumnIndexOrThrow("room_id")) ?: "",
-                    roomTitle = c.getString(c.getColumnIndexOrThrow("room_title")) ?: "",
-                    senderId = c.getString(c.getColumnIndexOrThrow("sender_id")) ?: "",
-                    senderName = c.getString(c.getColumnIndexOrThrow("sender_name")) ?: "",
-                    receiverId = c.getString(c.getColumnIndexOrThrow("receiver_id")) ?: "",
-                    receiverName = c.getString(c.getColumnIndexOrThrow("receiver_name")) ?: "",
-                    content = c.getString(c.getColumnIndexOrThrow("content")) ?: "",
-                    timestampMillis = c.getLong(c.getColumnIndexOrThrow("timestamp_millis")),
-                    sendStatus = c.getColumnIndex("send_status").let { idx -> if (idx >= 0) c.getString(idx) ?: "SENT" else "SENT" }
-                )
-            )
-        }
-        c.close()
-        return list
-    }
-
-    fun loadAllReports(): List<RoomReport> {
-        val list = mutableListOf<RoomReport>()
-        val db = readableDatabase
-        val c = db.rawQuery("SELECT * FROM reports ORDER BY created_at_millis DESC", null)
-        while (c.moveToNext()) {
-            list.add(
-                RoomReport(
-                    id = c.getString(c.getColumnIndexOrThrow("id")) ?: "",
-                    roomId = c.getString(c.getColumnIndexOrThrow("room_id")) ?: "",
-                    roomTitle = c.getString(c.getColumnIndexOrThrow("room_title")) ?: "",
-                    sellerId = c.getString(c.getColumnIndexOrThrow("seller_id")) ?: "",
-                    reporterId = c.getString(c.getColumnIndexOrThrow("reporter_id")) ?: "",
-                    reporterName = c.getString(c.getColumnIndexOrThrow("reporter_name")) ?: "",
-                    reason = c.getString(c.getColumnIndexOrThrow("reason")) ?: "",
-                    description = c.getString(c.getColumnIndexOrThrow("description")) ?: "",
-                    evidenceImageBase64 = c.getString(c.getColumnIndexOrThrow("evidence_image_base64")) ?: "",
-                    status = c.getString(c.getColumnIndexOrThrow("status")) ?: "PENDING",
-                    createdAtMillis = c.getLong(c.getColumnIndexOrThrow("created_at_millis"))
-                )
-            )
-        }
-        c.close()
-        return list
-    }
-
     fun deleteRoomFromSql(roomId: String) {
         writableDatabase.delete("rooms", "id = ?", arrayOf(roomId))
     }
@@ -396,10 +237,7 @@ class TimTroSqlDatabase(context: Context) :
     fun saveAllDataToSql(
         users: List<UserProfile>,
         rooms: List<RoomListing>,
-        bookings: List<BookingHold>,
-        reviews: List<SellerReview>,
-        messages: List<ChatMessage> = emptyList(),
-        reports: List<RoomReport> = emptyList()
+        bookings: List<BookingHold>
     ): Int {
         val db = writableDatabase
         var totalRows = 0
@@ -481,58 +319,6 @@ class TimTroSqlDatabase(context: Context) :
                 db.insertWithOnConflict("bookings", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
                 totalRows++
             }
-
-            reviews.forEach { rev ->
-                val cv = ContentValues().apply {
-                    put("id", rev.id)
-                    put("seller_id", rev.sellerId)
-                    put("room_id", rev.roomId)
-                    put("reviewer_id", rev.reviewerId)
-                    put("reviewer_name", rev.reviewerName)
-                    put("is_anonymous", if (rev.isAnonymous) 1 else 0)
-                    put("rating", rev.rating)
-                    put("comment", rev.comment)
-                    put("room_title", rev.roomTitle)
-                    put("created_at_millis", rev.createdAtMillis)
-                }
-                db.insertWithOnConflict("reviews", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
-                totalRows++
-            }
-
-            messages.forEach { msg ->
-                val cv = ContentValues().apply {
-                    put("id", msg.id)
-                    put("room_id", msg.roomId)
-                    put("room_title", msg.roomTitle)
-                    put("sender_id", msg.senderId)
-                    put("sender_name", msg.senderName)
-                    put("receiver_id", msg.receiverId)
-                    put("receiver_name", msg.receiverName)
-                    put("content", msg.content)
-                    put("timestamp_millis", msg.timestampMillis)
-                    put("send_status", msg.sendStatus)
-                }
-                db.insertWithOnConflict("messages", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
-                totalRows++
-            }
-
-            reports.forEach { rep ->
-                val cv = ContentValues().apply {
-                    put("id", rep.id)
-                    put("room_id", rep.roomId)
-                    put("room_title", rep.roomTitle)
-                    put("seller_id", rep.sellerId)
-                    put("reporter_id", rep.reporterId)
-                    put("reporter_name", rep.reporterName)
-                    put("reason", rep.reason)
-                    put("description", rep.description)
-                    put("evidence_image_base64", rep.evidenceImageBase64)
-                    put("status", rep.status)
-                    put("created_at_millis", rep.createdAtMillis)
-                }
-                db.insertWithOnConflict("reports", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
-                totalRows++
-            }
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -548,6 +334,6 @@ class TimTroSqlDatabase(context: Context) :
             c.close()
             return res
         }
-        return "SQLite (timtro_sql.db): users=${count("users")}, rooms=${count("rooms")}, bookings=${count("bookings")}, reviews=${count("reviews")}"
+        return "SQLite (timtro_sql.db): users=${count("users")}, rooms=${count("rooms")}, bookings=${count("bookings")}"
     }
 }

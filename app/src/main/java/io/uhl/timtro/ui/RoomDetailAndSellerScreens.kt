@@ -29,16 +29,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.AccessTime
-import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LocationOn
@@ -52,7 +49,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -97,10 +93,8 @@ fun RoomDetailScreen(
     room: RoomListing,
     repository: TimTroRepository,
     onBack: () -> Unit,
-    onSellerClick: (String) -> Unit,
-    onChatClick: (RoomListing) -> Unit
+    onSellerClick: (String) -> Unit
 ) {
-    val context = LocalContext.current
     val selectedUni = repository.selectedUniversity ?: repository.universities.first()
     var selectedImageIndex by remember { mutableIntStateOf(0) }
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -111,20 +105,8 @@ fun RoomDetailScreen(
     val canManageRoom = isOwnRoom || currentUser.role == UserRole.ADMIN
 
     var holdLimitErrorDialog by remember { mutableStateOf<String?>(null) }
-    var showReportDialog by remember { mutableStateOf(false) }
-    var reportSuccessBanner by remember { mutableStateOf<String?>(null) }
     var showEditDialog by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
-
-    // State đánh giá nhận xét phòng sau khi đã từng đặt lịch hẹn
-    val hasBookedThisRoom = repository.hasUserBookedRoom(currentUser.id, room.id)
-    val roomReviews = repository.reviews.filter {
-        it.roomId == room.id || it.roomTitle == room.title
-    }
-    var roomRatingInput by remember { mutableIntStateOf(5) }
-    var roomCommentInput by remember { mutableStateOf("") }
-    var roomReviewAnon by remember { mutableStateOf(false) }
-    var roomReviewFeedback by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -135,7 +117,6 @@ fun RoomDetailScreen(
 
     val roomBookings = repository.bookings.filter { it.roomId == room.id }
     val activeHold = roomBookings.firstOrNull()
-    val roomMessagesCount = repository.messages.count { it.roomId == room.id }
 
     // Dialog thông báo giới hạn giữ chỗ (tối đa 2 trọ khác nhau / ngày)
     if (holdLimitErrorDialog != null) {
@@ -147,24 +128,6 @@ fun RoomDetailScreen(
                 Button(onClick = { holdLimitErrorDialog = null }) {
                     Text("Đã hiểu")
                 }
-            }
-        )
-    }
-
-    // Dialog Tố cáo kèm hình ảnh bằng chứng
-    if (showReportDialog) {
-        ReportRoomDialog(
-            room = room,
-            onDismiss = { showReportDialog = false },
-            onSubmit = { reason, desc, evidenceBase64 ->
-                repository.submitRoomReport(
-                    room = room,
-                    reason = reason,
-                    description = desc,
-                    evidenceImageBase64 = evidenceBase64
-                )
-                showReportDialog = false
-                reportSuccessBanner = "✓ Đã gửi đơn tố cáo kèm bằng chứng tới Admin hệ thống!"
             }
         )
     }
@@ -219,41 +182,22 @@ fun RoomDetailScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 if (isOwnRoom) {
-                    Row(
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
-                        Button(
-                            onClick = { onChatClick(room) },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Chat,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Hộp thư khách ($roomMessagesCount)",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp
-                            )
-                        }
                         Surface(
                             color = MaterialTheme.colorScheme.secondaryContainer,
                             shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "Phòng của bạn\n(Không tự thuê)",
-                                fontSize = 12.sp,
+                                text = "Phòng của bạn (Không tự đặt thuê)",
+                                fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
                             )
                         }
                     }
@@ -262,23 +206,8 @@ fun RoomDetailScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 14.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        OutlinedButton(
-                            onClick = { onChatClick(room) },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Chat,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Chat người bán", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        }
-
                         val isRoomAvailable = activeHold == null ||
                             activeHold.effectiveStatus(nowMillis) == BookingStatus.EXPIRED_24H ||
                             activeHold.effectiveStatus(nowMillis) == BookingStatus.CANCELLED
@@ -297,7 +226,7 @@ fun RoomDetailScreen(
                                 }
                             },
                             enabled = canRent,
-                            modifier = Modifier.weight(1.25f),
+                            modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = PriceRed)
                         ) {
@@ -315,7 +244,7 @@ fun RoomDetailScreen(
                                     else -> "Đang giữ chỗ"
                                 },
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp
+                                fontSize = 14.sp
                             )
                         }
                     }
@@ -331,7 +260,7 @@ fun RoomDetailScreen(
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. TIÊU ĐỀ: Tên trọ + Nút quay lại + Nút Tố cáo
+            // 1. TIÊU ĐỀ: Tên trọ + Nút quay lại
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Quay lại")
@@ -344,31 +273,6 @@ fun RoomDetailScreen(
                     ),
                     modifier = Modifier.weight(1f)
                 )
-                if (!isOwnRoom) {
-                    IconButton(onClick = { showReportDialog = true }) {
-                        Icon(
-                            imageVector = Icons.Filled.Flag,
-                            contentDescription = "Tố cáo phòng trọ",
-                            tint = PriceRed
-                        )
-                    }
-                }
-            }
-
-            if (reportSuccessBanner != null) {
-                Surface(
-                    color = Color(0xFFDCFCE7),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = reportSuccessBanner!!,
-                        color = Color(0xFF166534),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(10.dp)
-                    )
-                }
             }
 
             // Thanh Chỉnh sửa / Xoá trọ dành cho Chủ trọ của phòng đó hoặc Admin
@@ -434,7 +338,7 @@ fun RoomDetailScreen(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            text = "Người đăng / Người bán (Ấn để xem đánh giá & bài đã đăng):",
+                            text = "Người đăng / Người bán (Ấn để xem hồ sơ & các bài đã đăng):",
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -781,232 +685,8 @@ fun RoomDetailScreen(
                     CostRowItem(Icons.Filled.CheckCircle, "Chi phí & Quy định khác:", room.otherCosts)
                 }
             }
-
-            // 7. ĐÁNH GIÁ & NHẬN XÉT PHÒNG TRỌ (Mở cho người đã từng đặt lịch hẹn / giữ chỗ phòng này)
-            Card(
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = "Đánh giá & Nhận xét phòng (${roomReviews.size})",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp
-                    )
-
-                    if (hasBookedThisRoom) {
-                        Surface(
-                            color = Color(0xFFDCFCE7),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = "✓ Bạn đã từng đặt lịch hẹn / giữ chỗ phòng này — Bạn có thể viết nhận xét bên dưới.",
-                                color = Color(0xFF166534),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(8.dp)
-                            )
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Số sao:", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            (1..5).forEach { star ->
-                                IconButton(
-                                    onClick = { roomRatingInput = star },
-                                    modifier = Modifier.size(32.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Star,
-                                        contentDescription = "$star sao",
-                                        tint = if (star <= roomRatingInput) StarGold else Color.LightGray
-                                    )
-                                }
-                            }
-                            Text("($roomRatingInput/5)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        }
-                        OutlinedTextField(
-                            value = roomCommentInput,
-                            onValueChange = { roomCommentInput = it },
-                            label = { Text("Nhận xét thực tế về phòng trọ này...") },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { roomReviewAnon = !roomReviewAnon }
-                        ) {
-                            Checkbox(checked = roomReviewAnon, onCheckedChange = { roomReviewAnon = it })
-                            Text("Đánh giá ẩn danh", fontSize = 13.sp)
-                        }
-                        if (roomReviewFeedback != null) {
-                            Text(
-                                text = roomReviewFeedback!!,
-                                color = PassStudentGreen,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        Button(
-                            onClick = {
-                                if (roomCommentInput.isNotBlank()) {
-                                    repository.addRoomReview(
-                                        room = room,
-                                        rating = roomRatingInput,
-                                        comment = roomCommentInput,
-                                        isAnonymous = roomReviewAnon
-                                    )
-                                    roomCommentInput = ""
-                                    roomReviewFeedback = "✓ Đã gửi nhận xét phòng thành công!"
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Gửi đánh giá phòng")
-                        }
-                    } else {
-                        Text(
-                            text = "🔒 Chỉ người dùng đã từng đặt lịch hẹn / giữ chỗ phòng trọ này mới được gửi đánh giá nhận xét phòng.",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    roomReviews.forEach { rev ->
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Row(
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(rev.displayAuthorName, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                    Row {
-                                        repeat(rev.rating) {
-                                            Icon(
-                                                Icons.Filled.Star,
-                                                contentDescription = null,
-                                                tint = StarGold,
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                                Text(rev.comment, fontSize = 13.sp)
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
-}
-
-@Composable
-private fun ReportRoomDialog(
-    room: RoomListing,
-    onDismiss: () -> Unit,
-    onSubmit: (reason: String, description: String, evidenceBase64: String) -> Unit
-) {
-    val context = LocalContext.current
-    var selectedReason by remember { mutableStateOf("Thông tin phòng / giá sai sự thật") }
-    var description by remember { mutableStateOf("") }
-    var evidenceBase64 by remember { mutableStateOf("") }
-
-    val reasons = listOf(
-        "Thông tin phòng / giá sai sự thật",
-        "Dấu hiệu lừa đảo tiền cọc",
-        "Ảnh phòng không đúng thực tế",
-        "Thái độ chủ trọ không phù hợp"
-    )
-
-    val picker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            ImageUtils.uriToCompressedBase64(context, uri)?.let { evidenceBase64 = it }
-        }
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Tố cáo bài đăng & Gửi bằng chứng", fontWeight = FontWeight.Bold, fontSize = 17.sp) },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text("Phòng: ${room.title}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                reasons.forEach { r ->
-                    FilterChip(
-                        selected = selectedReason == r,
-                        onClick = { selectedReason = r },
-                        label = { Text(r, fontSize = 12.sp) }
-                    )
-                }
-                OutlinedTextField(
-                    value = description,
-                    onValueChange = { description = it },
-                    label = { Text("Mô tả chi tiết vi phạm / bằng chứng") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (evidenceBase64.isNotBlank()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(120.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                    ) {
-                        Base64OrFallbackImage(
-                            base64 = evidenceBase64,
-                            fallbackTitle = "Ảnh bằng chứng",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = { picker.launch("image/*") },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Filled.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Chọn ảnh bằng chứng", fontSize = 11.sp)
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            evidenceBase64 = ImageUtils.generateSampleRoomPhotoBase64("Bằng chứng tố cáo", 2)
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Ảnh mẫu", fontSize = 11.sp)
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onSubmit(selectedReason, description, evidenceBase64) },
-                colors = ButtonDefaults.buttonColors(containerColor = PriceRed)
-            ) {
-                Text("Gửi tố cáo")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Huỷ") }
-        }
-    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1192,7 +872,7 @@ private fun CostRowItem(icon: ImageVector, label: String, value: String) {
 }
 
 /**
- * MÀN HÌNH HỒ SƠ NGƯỜI BÁN & ĐÁNH GIÁ
+ * MÀN HÌNH HỒ SƠ NGƯỜI BÁN & DANH SÁCH BÀI ĐÃ ĐĂNG
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -1204,18 +884,7 @@ fun SellerProfileScreen(
 ) {
     val seller = repository.getUserById(sellerId)
     val sellerRooms = repository.rooms.filter { it.sellerId == sellerId }
-    val sellerReviews = repository.reviews.filter { it.sellerId == sellerId }
     val selectedUni = repository.selectedUniversity ?: repository.universities.first()
-
-    val hasRentedFromSeller = repository.hasUserRentedFromSeller(
-        userId = repository.currentUser.id,
-        sellerId = sellerId
-    )
-
-    var ratingInput by remember { mutableIntStateOf(5) }
-    var commentInput by remember { mutableStateOf("") }
-    var isAnonymousInput by remember { mutableStateOf(false) }
-    var feedbackBanner by remember { mutableStateOf<String?>(null) }
 
     LazyColumn(
         modifier = Modifier
@@ -1231,7 +900,7 @@ fun SellerProfileScreen(
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Quay lại")
                 }
                 Text(
-                    text = "Hồ sơ người bán & Đánh giá",
+                    text = "Hồ sơ người bán & Bài đã đăng",
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 19.sp
                 )
@@ -1266,192 +935,14 @@ fun SellerProfileScreen(
                         }
                     }
                     Text(
-                        text = "Vai trò: ${seller?.role?.label ?: "Chủ trọ"} • SĐT: ${seller?.phone ?: ""}",
+                        text = "Vai trò: ${seller?.role?.label ?: "Chủ trọ"} • SĐT liên hệ: ${seller?.phone ?: ""}",
                         fontSize = 13.sp
                     )
-                    val avgRating = if (sellerReviews.isNotEmpty()) {
-                        sellerReviews.map { it.rating }.average()
-                    } else 5.0
                     Text(
-                        text = "Điểm uy tín: ${String.format("%.1f", avgRating)} ★ (${sellerReviews.size} đánh giá) • Đã đăng ${sellerRooms.size} bài",
+                        text = "Tổng số bài trọ đã đăng: ${sellerRooms.size} bài",
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp,
-                        color = Color(0xFFB45309)
-                    )
-                }
-            }
-        }
-
-        item {
-            Card(
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = "Viết đánh giá cho người bán",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp
-                    )
-
-                    if (hasRentedFromSeller) {
-                        Surface(
-                            color = Color(0xFFDCFCE7),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = "✓ Bạn đã từng thuê trọ của người bán này nên được quyền gửi đánh giá.",
-                                color = Color(0xFF166534),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(8.dp)
-                            )
-                        }
-
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Chất lượng:", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            (1..5).forEach { star ->
-                                IconButton(
-                                    onClick = { ratingInput = star },
-                                    modifier = Modifier.size(32.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Star,
-                                        contentDescription = "$star sao",
-                                        tint = if (star <= ratingInput) StarGold else Color.LightGray
-                                    )
-                                }
-                            }
-                            Text("($ratingInput/5 sao)", fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        }
-
-                        OutlinedTextField(
-                            value = commentInput,
-                            onValueChange = { commentInput = it },
-                            label = { Text("Nội dung đánh giá thực tế sau khi thuê...") },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { isAnonymousInput = !isAnonymousInput }
-                        ) {
-                            Checkbox(
-                                checked = isAnonymousInput,
-                                onCheckedChange = { isAnonymousInput = it }
-                            )
-                            Text(
-                                text = "Đánh giá ẩn danh (Hiển thị tên là \"Người thuê ẩn danh\")",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-
-                        if (feedbackBanner != null) {
-                            Text(
-                                text = feedbackBanner!!,
-                                color = PassStudentGreen,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-
-                        Button(
-                            onClick = {
-                                if (commentInput.isNotBlank()) {
-                                    repository.addSellerReview(
-                                        sellerId = sellerId,
-                                        rating = ratingInput,
-                                        comment = commentInput,
-                                        isAnonymous = isAnonymousInput
-                                    )
-                                    commentInput = ""
-                                    feedbackBanner = "Đã gửi đánh giá thành công!"
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Gửi đánh giá")
-                        }
-                    } else {
-                        Surface(
-                            color = Color(0xFFFEF3C7),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = "🔒 Chỉ những người đã từng thuê trọ của người bán này (đơn giữ chỗ đã được người bán xác nhận) mới được phép đánh giá.",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color(0xFF92400E)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            Text(
-                text = "Đánh giá từ người từng thuê (${sellerReviews.size})",
-                fontWeight = FontWeight.Bold,
-                fontSize = 16.sp
-            )
-        }
-
-        items(sellerReviews, key = { it.id }) { rev ->
-            Card(
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = rev.displayAuthorName,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp
-                        )
-                        Row {
-                            repeat(rev.rating) {
-                                Icon(
-                                    imageVector = Icons.Filled.Star,
-                                    contentDescription = null,
-                                    tint = StarGold,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                            }
-                        }
-                    }
-                    Text(
-                        text = "Phòng đã thuê: ${rev.roomTitle}",
-                        fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = rev.comment,
-                        fontSize = 13.sp
                     )
                 }
             }
@@ -1474,23 +965,4 @@ fun SellerProfileScreen(
             )
         }
     }
-}
-
-/**
- * MÀN HÌNH CHAT VỚI NGƯỜI BÁN (Ủy quyền cho ConversationChatScreen có báo Offline + Thử lại)
- */
-@Composable
-fun ChatWithSellerScreen(
-    room: RoomListing,
-    repository: TimTroRepository,
-    onBack: () -> Unit
-) {
-    ConversationChatScreen(
-        conversationId = room.id,
-        conversationTitle = "Phòng: ${room.title} • ${room.formattedPrice()}",
-        peerId = room.sellerId,
-        peerName = room.sellerName,
-        repository = repository,
-        onBack = onBack
-    )
 }

@@ -60,18 +60,6 @@ CREATE TABLE IF NOT EXISTS bookings (
     FOREIGN KEY (room_id) REFERENCES rooms(id)
 );
 
-CREATE TABLE IF NOT EXISTS reviews (
-    id VARCHAR(64) PRIMARY KEY,
-    seller_id VARCHAR(64) NOT NULL,
-    reviewer_id VARCHAR(64) NOT NULL,
-    reviewer_name NVARCHAR(128) NOT NULL,
-    is_anonymous BOOLEAN DEFAULT FALSE,
-    rating INT NOT NULL,
-    comment NVARCHAR(500) NOT NULL,
-    room_title NVARCHAR(200),
-    FOREIGN KEY (seller_id) REFERENCES users(id)
-);
-
 -- 1. THÊM DANH SÁCH TÀI KHOẢN MẪU (BAO GỒM ADMIN: admin / 112233)
 INSERT INTO users VALUES
 ('admin_root', 'admin', '112233', 'Quản Trị Viên Hệ Thống (Admin)', 'admin@timtro.uhl.io', '0900111222', 'ADMIN', TRUE, TRUE, 'APPROVED', '', '', ''),
@@ -89,9 +77,3 @@ INSERT INTO rooms VALUES
 ('room_3', 'Nhà Trọ Hồng Hải View Biển Đủ Nội Thất', 'landlord_lan', 'Cô Lan - Nhà Trọ Hồng Hải', '0988776655', TRUE, FALSE, 'LANDLORD_RENTAL', 2.60, 7.0, 0.9, FALSE, 3, 28, 'Ngõ 62 Nguyễn Văn Cừ, P. Hồng Hải, TP. Hạ Long', 'Phòng rộng 28m2, ban công riêng phơi đồ nắng thoáng, máy giặt riêng từng tầng.', 'WIFI,WASHING_MACHINE,COOKING_SPACE,PRIVATE_BALCONY,AIR_CONDITIONER,WATER_HEATER', 6, '3.800đ / kWh', '25.000đ / khối', '20.000đ / tháng', '60.000đ / phòng/tháng', 'Thang máy + để xe miễn phí'),
 ('room_4', 'Phòng Trọ Gia Đình An Ninh (Chung Chủ)', 'landlord_hung', 'Chú Hùng - Chủ chuỗi Trọ Xanh UHL', '0912345678', TRUE, FALSE, 'LANDLORD_RENTAL', 1.20, 2.5, 4.0, TRUE, 2, 18, 'Khu 4 Quang Trung, TP. Uông Bí, Quảng Ninh', 'Phòng tầng 2 trong nhà nguyên căn chung chủ cực kỳ an ninh, yên tĩnh học tập.', 'WIFI,WASHING_MACHINE,SHARED_BALCONY,PARKING', 4, '3.000đ / kWh', '40.000đ / người/tháng', 'Miễn phí', '30.000đ / tháng', 'Đóng cổng lúc 23h30'),
 ('room_5', 'Căn Hộ Mini Sinh Viên Ghép Nhóm 4 Người', 'landlord_lan', 'Cô Lan - Nhà Trọ Hồng Hải', '0988776655', TRUE, FALSE, 'LANDLORD_RENTAL', 3.20, 12.0, 6.0, FALSE, 4, 35, 'Khu đô thị Cột 5, P. Hồng Hà, TP. Hạ Long', 'Phòng lớn ở tối đa 4 bạn sinh viên, chia đầu người chỉ 800k/tháng.', 'WIFI,WASHING_MACHINE,COOKING_SPACE,PRIVATE_BALCONY,AIR_CONDITIONER,WATER_HEATER,PARKING', 7, '3.500đ / kWh', '60.000đ / người/tháng', '20.000đ / phòng/tháng', '70.000đ / phòng/tháng', 'Miễn phí quản lý');
-
--- 3. THÊM ĐÁNH GIÁ MẪU (CÔNG KHAI & ẨN DANH)
-INSERT INTO reviews VALUES
-('rev_1', 'landlord_hung', 'student_ngoc_verified', 'Trần Minh Ngọc', FALSE, 5, 'Chú Hùng rất nhiệt tình, phòng sạch giống hệt ảnh, điện nước minh bạch đúng giá.', 'Trọ Xanh Khép Kín Cổng Trường CS1'),
-('rev_2', 'landlord_hung', 'student_current', 'Nguyễn Văn An (Sinh viên)', TRUE, 4, 'An ninh tốt, wifi mạnh, khu để xe rộng rãi. Mình đánh giá ở chế độ ẩn danh.', 'Phòng Trọ Gia Đình An Ninh (Chung Chủ)'),
-('rev_3', 'landlord_lan', 'student_ngoc_verified', 'Trần Minh Ngọc', FALSE, 5, 'Phòng gần cơ sở Hạ Long, ban công thoáng mát, cô chủ dễ tính.', 'Nhà Trọ Hồng Hải View Biển Đủ Nội Thất');

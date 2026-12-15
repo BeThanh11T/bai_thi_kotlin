@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
@@ -32,13 +33,12 @@ import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudUpload
-import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
-import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -53,6 +53,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -77,7 +78,6 @@ import io.uhl.timtro.R
 import io.uhl.timtro.data.Amenity
 import io.uhl.timtro.data.ImageUtils
 import io.uhl.timtro.data.ListingType
-import io.uhl.timtro.data.RoomReport
 import io.uhl.timtro.data.TimTroRepository
 import io.uhl.timtro.data.UserProfile
 import io.uhl.timtro.data.UserRole
@@ -106,12 +106,33 @@ fun AuthLoginScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .statusBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Spacer(modifier = Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End
+        ) {
+            AssistChip(
+                onClick = { repository.toggleDarkTheme() },
+                leadingIcon = {
+                    Icon(
+                        imageVector = if (repository.isDarkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                },
+                label = {
+                    Text(
+                        text = if (repository.isDarkTheme) "Chuyển Sáng" else "Chuyển Tối",
+                        fontSize = 12.sp
+                    )
+                }
+            )
+        }
 
         // Logo ứng dụng từ logo-tro.png
         Image(
@@ -562,7 +583,7 @@ fun PostAndVerifyScreen(
                     containerColor = if (currentUser.landlordVerified) {
                         VerifiedBlue.copy(alpha = 0.14f)
                     } else {
-                        Color(0xFFFEF3C7)
+                        MaterialTheme.colorScheme.surfaceVariant
                     }
                 ),
                 modifier = Modifier.fillMaxWidth()
@@ -900,8 +921,7 @@ fun PostAndVerifyScreen(
 @Composable
 fun UserAccountScreen(
     repository: TimTroRepository,
-    onRoomClick: (io.uhl.timtro.data.RoomListing) -> Unit = {},
-    onOpenSupportChat: () -> Unit = {}
+    onRoomClick: (io.uhl.timtro.data.RoomListing) -> Unit = {}
 ) {
     val user = repository.currentUser
     val myRooms = repository.rooms.filter { it.sellerId == user.id }
@@ -971,13 +991,37 @@ fun UserAccountScreen(
                         fontSize = 13.sp
                     )
 
-                    OutlinedButton(
-                        onClick = onOpenSupportChat,
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Filled.SupportAgent, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Chat với CSKH (Admin)", fontWeight = FontWeight.Bold)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = if (repository.isDarkTheme) Icons.Filled.DarkMode else Icons.Filled.LightMode,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (repository.isDarkTheme) "Giao diện: Tối (Dark Mode)" else "Giao diện: Sáng (Light Mode)",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
+                            }
+                            Switch(
+                                checked = repository.isDarkTheme,
+                                onCheckedChange = { repository.updateDarkTheme(it) }
+                            )
+                        }
                     }
                 }
             }
@@ -1019,9 +1063,8 @@ fun UserAccountScreen(
 
 /**
  * MÀN HÌNH QUẢN TRỊ VIÊN (CHỈ HIỂN THỊ KHI ĐĂNG NHẬP TÀI KHOẢN ADMIN: admin / 112233)
- * 1. Ghim Đơn tố cáo vi phạm (kèm ảnh bằng chứng) lên ngay đầu tab
- * 2. Duyệt Chủ trọ (Tích xanh) & Thẻ Sinh Viên dạng danh sách ngắn gọn có ô Tìm kiếm & Bộ lọc
- * 3. Quản lý & Thêm tài khoản Admin mới + Đăng xuất ở cuối trang
+ * 1. Duyệt Chủ trọ (Tích xanh) & Thẻ Sinh Viên dạng danh sách ngắn gọn có ô Tìm kiếm & Bộ lọc
+ * 2. Quản lý & Thêm tài khoản Admin mới + Bật/tắt giao diện Sáng/Tối + Đăng xuất ở cuối trang
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -1031,7 +1074,6 @@ fun AdminDashboardScreen(
     var verifySearchQuery by remember { mutableStateOf("") }
     var verifyFilterMode by remember { mutableStateOf("ALL") } // ALL, PENDING, LANDLORD, STUDENT
     var inspectingUserId by remember { mutableStateOf<String?>(null) }
-    var inspectingReport by remember { mutableStateOf<RoomReport?>(null) }
 
     var showAddAdminSection by remember { mutableStateOf(false) }
     var newAdminUsername by remember { mutableStateOf("") }
@@ -1041,11 +1083,6 @@ fun AdminDashboardScreen(
     var adminActionBanner by remember { mutableStateOf<String?>(null) }
 
     val adminAccounts = repository.users.filter { it.role == UserRole.ADMIN }
-    val pendingReportsCount = repository.reports.count { it.status != "RESOLVED" }
-    val sortedReports = repository.reports.sortedWith(
-        compareBy<RoomReport> { it.status == "RESOLVED" }.thenByDescending { it.createdAtMillis }
-    )
-
     val allCandidates = repository.users.filter { it.role != UserRole.ADMIN }
     val pendingUsersCount = allCandidates.count { it.verificationStatus == VerificationStatus.PENDING }
 
@@ -1085,79 +1122,12 @@ fun AdminDashboardScreen(
         )
     }
 
-    // Hộp thoại xem chi tiết bằng chứng tố cáo
-    if (inspectingReport != null) {
-        val rep = inspectingReport!!
-        AlertDialog(
-            onDismissRequest = { inspectingReport = null },
-            title = {
-                Text("Chi tiết đơn tố cáo", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-            },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text("Phòng bị tố cáo: ${rep.roomTitle}", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    Text("Người gửi: ${rep.reporterName}", fontSize = 13.sp)
-                    Text("Lý do: ${rep.reason}", fontSize = 13.sp, color = PriceRed, fontWeight = FontWeight.SemiBold)
-                    if (rep.description.isNotBlank()) {
-                        Text("Mô tả: ${rep.description}", fontSize = 13.sp)
-                    }
-                    if (rep.evidenceImageBase64.isNotBlank()) {
-                        Text("Hình ảnh bằng chứng:", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(200.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                        ) {
-                            Base64OrFallbackImage(
-                                base64 = rep.evidenceImageBase64,
-                                fallbackTitle = "Bằng chứng",
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = {
-                            repository.deleteRoomListing(rep.roomId)
-                            repository.adminResolveReport(rep.id)
-                            inspectingReport = null
-                        },
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = PriceRed)
-                    ) {
-                        Text("Xoá bài trọ", fontSize = 12.sp)
-                    }
-                    Button(
-                        onClick = {
-                            repository.adminResolveReport(rep.id)
-                            inspectingReport = null
-                        }
-                    ) {
-                        Text("Đánh dấu đã xử lý", fontSize = 12.sp)
-                    }
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { inspectingReport = null }) {
-                    Text("Đóng")
-                }
-            }
-        )
-    }
-
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Header trạng thái đồng bộ trực tuyến
+        // Header trạng thái đồng bộ trực tuyến & công tắc Sáng/Tối
         item {
             Card(
                 shape = RoundedCornerShape(14.dp),
@@ -1168,7 +1138,7 @@ fun AdminDashboardScreen(
             ) {
                 Column(
                     modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
                         text = "Admin: ${repository.currentUser.fullName} (@${repository.currentUser.username})",
@@ -1180,28 +1150,6 @@ fun AdminDashboardScreen(
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                     )
-                }
-            }
-        }
-
-        // 1. GHIM LÊN ĐẦU TAB: ĐƠN TỐ CÁO VI PHẠM
-        item {
-            Card(
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = if (pendingReportsCount > 0) {
-                        PriceRed.copy(alpha = 0.09f)
-                    } else {
-                        MaterialTheme.colorScheme.surface
-                    }
-                ),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1209,97 +1157,27 @@ fun AdminDashboardScreen(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = Icons.Filled.PushPin,
+                                imageVector = if (repository.isDarkTheme) Icons.Filled.DarkMode else Icons.Filled.LightMode,
                                 contentDescription = null,
-                                tint = PriceRed,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Ghim: Đơn tố cáo vi phạm (${repository.reports.size})",
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 15.sp
+                                text = if (repository.isDarkTheme) "Chế độ giao diện: Tối" else "Chế độ giao diện: Sáng",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
                             )
                         }
-                        if (pendingReportsCount > 0) {
-                            Surface(
-                                color = PriceRed,
-                                shape = RoundedCornerShape(50)
-                            ) {
-                                Text(
-                                    text = "$pendingReportsCount mới",
-                                    color = Color.White,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    if (sortedReports.isEmpty()) {
-                        Text(
-                            text = "Hiện chưa có đơn tố cáo nào từ thành viên.",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        Switch(
+                            checked = repository.isDarkTheme,
+                            onCheckedChange = { repository.updateDarkTheme(it) }
                         )
-                    } else {
-                        sortedReports.forEach { rep ->
-                            val isResolved = rep.status == "RESOLVED"
-                            Surface(
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { inspectingReport = rep }
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Flag,
-                                        contentDescription = null,
-                                        tint = if (isResolved) Color.Gray else PriceRed,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = rep.roomTitle,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 13.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = "${rep.reason} • Từ: ${rep.reporterName}",
-                                            fontSize = 11.sp,
-                                            color = if (isResolved) MaterialTheme.colorScheme.onSurfaceVariant else PriceRed,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    OutlinedButton(
-                                        onClick = { inspectingReport = rep },
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                                    ) {
-                                        Text(
-                                            text = if (isResolved) "Đã xử lý" else "Xem & Xử lý",
-                                            fontSize = 11.sp
-                                        )
-                                    }
-                                }
-                            }
-                        }
                     }
                 }
             }
         }
 
-        // 2. DUYỆT CHỦ TRỌ & THẺ SINH VIÊN (DANH SÁCH NGẮN GỌN + TÌM KIẾM)
+        // 1. DUYỆT CHỦ TRỌ & THẺ SINH VIÊN (DANH SÁCH NGẮN GỌN + TÌM KIẾM)
         item {
             Card(
                 shape = RoundedCornerShape(14.dp),

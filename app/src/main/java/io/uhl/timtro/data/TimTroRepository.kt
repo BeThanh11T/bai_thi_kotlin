@@ -1,6 +1,7 @@
 package io.uhl.timtro.data
 
 import android.content.Context
+import android.content.res.Configuration
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.util.Base64
@@ -59,6 +60,25 @@ class TimTroRepository(private val context: Context) {
     // Trường được người dùng chọn ngay khi vào app
     var selectedUniversity by mutableStateOf<University?>(null)
 
+    // Chế độ giao diện Sáng / Tối bật tắt thủ công (lưu bền vững vào SharedPreferences)
+    var isDarkTheme by mutableStateOf(
+        if (prefs.contains("is_dark_theme")) {
+            prefs.getBoolean("is_dark_theme", false)
+        } else {
+            (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        }
+    )
+        private set
+
+    fun updateDarkTheme(dark: Boolean) {
+        isDarkTheme = dark
+        prefs.edit().putBoolean("is_dark_theme", dark).apply()
+    }
+
+    fun toggleDarkTheme() {
+        updateDarkTheme(!isDarkTheme)
+    }
+
     // Trạng thái đăng nhập phân quyền theo tài khoản
     var isLoggedIn by mutableStateOf(false)
         private set
@@ -74,9 +94,6 @@ class TimTroRepository(private val context: Context) {
     val users = mutableStateListOf<UserProfile>()
     val rooms = mutableStateListOf<RoomListing>()
     val bookings = mutableStateListOf<BookingHold>()
-    val reviews = mutableStateListOf<SellerReview>()
-    val messages = mutableStateListOf<ChatMessage>()
-    val reports = mutableStateListOf<RoomReport>()
 
     var currentUser by mutableStateOf(UserProfile())
         private set
@@ -92,30 +109,6 @@ class TimTroRepository(private val context: Context) {
             rooms.addAll(sqlDb.loadAllRooms())
             bookings.clear()
             bookings.addAll(sqlDb.loadAllBookings())
-            reviews.clear()
-            reviews.addAll(sqlDb.loadAllReviews())
-            reports.clear()
-            reports.addAll(sqlDb.loadAllReports())
-            val savedMsgs = sqlDb.loadAllMessages()
-            if (savedMsgs.isNotEmpty()) {
-                messages.clear()
-                messages.addAll(savedMsgs)
-            } else {
-                messages.clear()
-                messages.add(
-                    ChatMessage(
-                        id = "msg_1",
-                        roomId = "room_1",
-                        roomTitle = "Trọ Xanh Khép Kín Cổng Trường CS1",
-                        senderId = "landlord_hung",
-                        senderName = "Chú Hùng - Chủ chuỗi Trọ Xanh UHL",
-                        receiverId = "student_current",
-                        receiverName = "Nguyễn Văn An (Sinh viên)",
-                        content = "Chào cháu, phòng Trọ Xanh CS1 hiện vẫn còn trống 1 phòng tầng 2, cháu qua xem phòng lúc nào cũng được nhé!",
-                        timestampMillis = System.currentTimeMillis() - 3600000L
-                    )
-                )
-            }
             sqlStatusMessage = sqlDb.getSqlTableSummary()
             tryConnectFirebase()
         } else {
@@ -487,64 +480,10 @@ class TimTroRepository(private val context: Context) {
                 status = BookingStatus.CONFIRMED
             )
         )
-
-        reviews.clear()
-        reviews.addAll(
-            listOf(
-                SellerReview(
-                    id = "rev_1",
-                    sellerId = "landlord_hung",
-                    reviewerId = "student_ngoc_verified",
-                    reviewerName = "Trần Minh Ngọc",
-                    isAnonymous = false,
-                    rating = 5,
-                    comment = "Chú Hùng rất nhiệt tình, phòng sạch giống hệt ảnh, điện nước minh bạch đúng giá.",
-                    roomTitle = "Trọ Xanh Khép Kín Cổng Trường CS1",
-                    createdAtMillis = System.currentTimeMillis() - 86400000L * 5
-                ),
-                SellerReview(
-                    id = "rev_2",
-                    sellerId = "landlord_hung",
-                    reviewerId = "student_current",
-                    reviewerName = "Nguyễn Văn An (Sinh viên)",
-                    isAnonymous = true,
-                    rating = 4,
-                    comment = "An ninh tốt, wifi mạnh, khu để xe rộng rãi. Mình đánh giá ở chế độ ẩn danh.",
-                    roomTitle = "Phòng Trọ Gia Đình An Ninh (Chung Chủ)",
-                    createdAtMillis = System.currentTimeMillis() - 86400000L * 2
-                ),
-                SellerReview(
-                    id = "rev_3",
-                    sellerId = "landlord_lan",
-                    reviewerId = "student_ngoc_verified",
-                    reviewerName = "Trần Minh Ngọc",
-                    isAnonymous = false,
-                    rating = 5,
-                    comment = "Phòng gần cơ sở Hạ Long, ban công thoáng mát, cô chủ dễ tính.",
-                    roomTitle = "Nhà Trọ Hồng Hải View Biển Đủ Nội Thất",
-                    createdAtMillis = System.currentTimeMillis() - 86400000L * 3
-                )
-            )
-        )
-
-        messages.clear()
-        messages.add(
-            ChatMessage(
-                id = "msg_1",
-                roomId = "room_1",
-                roomTitle = "Trọ Xanh Khép Kín Cổng Trường CS1",
-                senderId = "landlord_hung",
-                senderName = "Chú Hùng - Chủ chuỗi Trọ Xanh UHL",
-                receiverId = "student_current",
-                receiverName = "Nguyễn Văn An (Sinh viên)",
-                content = "Chào cháu, phòng Trọ Xanh CS1 hiện vẫn còn trống 1 phòng tầng 2, cháu qua xem phòng lúc nào cũng được nhé!",
-                timestampMillis = System.currentTimeMillis() - 3600000L
-            )
-        )
     }
 
     fun saveLocalSqlOnly(): Int {
-        val count = sqlDb.saveAllDataToSql(users, rooms, bookings, reviews, messages, reports)
+        val count = sqlDb.saveAllDataToSql(users, rooms, bookings)
         sqlStatusMessage = sqlDb.getSqlTableSummary()
         return count
     }
@@ -1021,110 +960,6 @@ class TimTroRepository(private val context: Context) {
         }
     }
 
-    private fun reviewToMap(r: SellerReview): Map<String, Any> = mapOf(
-        "id" to r.id,
-        "sellerId" to r.sellerId,
-        "roomId" to r.roomId,
-        "reviewerId" to r.reviewerId,
-        "reviewerName" to r.reviewerName,
-        "isAnonymous" to r.isAnonymous,
-        "rating" to r.rating,
-        "comment" to r.comment,
-        "roomTitle" to r.roomTitle,
-        "createdAtMillis" to r.createdAtMillis
-    )
-
-    private fun docToReview(doc: DocumentSnapshot): SellerReview? {
-        return try {
-            val id = doc.getString("id")?.ifBlank { doc.id } ?: doc.id
-            val sellerId = doc.getString("sellerId") ?: return null
-            SellerReview(
-                id = id,
-                sellerId = sellerId,
-                roomId = doc.getString("roomId") ?: "",
-                reviewerId = doc.getString("reviewerId") ?: "",
-                reviewerName = doc.getString("reviewerName") ?: "",
-                isAnonymous = doc.getBoolean("isAnonymous") ?: false,
-                rating = (doc.getLong("rating") ?: 5L).toInt(),
-                comment = doc.getString("comment") ?: "",
-                roomTitle = doc.getString("roomTitle") ?: "",
-                createdAtMillis = doc.getLong("createdAtMillis") ?: 0L
-            )
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private fun messageToMap(m: ChatMessage): Map<String, Any> = mapOf(
-        "id" to m.id,
-        "roomId" to m.roomId,
-        "roomTitle" to m.roomTitle,
-        "senderId" to m.senderId,
-        "senderName" to m.senderName,
-        "receiverId" to m.receiverId,
-        "receiverName" to m.receiverName,
-        "content" to m.content,
-        "timestampMillis" to m.timestampMillis,
-        "sendStatus" to m.sendStatus
-    )
-
-    private fun docToMessage(doc: DocumentSnapshot): ChatMessage? {
-        return try {
-            val id = doc.getString("id")?.ifBlank { doc.id } ?: doc.id
-            val roomId = doc.getString("roomId") ?: return null
-            ChatMessage(
-                id = id,
-                roomId = roomId,
-                roomTitle = doc.getString("roomTitle") ?: "",
-                senderId = doc.getString("senderId") ?: "",
-                senderName = doc.getString("senderName") ?: "",
-                receiverId = doc.getString("receiverId") ?: "",
-                receiverName = doc.getString("receiverName") ?: "",
-                content = doc.getString("content") ?: "",
-                timestampMillis = doc.getLong("timestampMillis") ?: 0L,
-                sendStatus = doc.getString("sendStatus") ?: "SENT"
-            )
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private fun reportToMap(rep: RoomReport): Map<String, Any> = mapOf(
-        "id" to rep.id,
-        "roomId" to rep.roomId,
-        "roomTitle" to rep.roomTitle,
-        "sellerId" to rep.sellerId,
-        "reporterId" to rep.reporterId,
-        "reporterName" to rep.reporterName,
-        "reason" to rep.reason,
-        "description" to rep.description,
-        "evidenceImageBase64" to rep.evidenceImageBase64,
-        "status" to rep.status,
-        "createdAtMillis" to rep.createdAtMillis
-    )
-
-    private fun docToReport(doc: DocumentSnapshot): RoomReport? {
-        return try {
-            val id = doc.getString("id")?.ifBlank { doc.id } ?: doc.id
-            val roomId = doc.getString("roomId") ?: return null
-            RoomReport(
-                id = id,
-                roomId = roomId,
-                roomTitle = doc.getString("roomTitle") ?: "",
-                sellerId = doc.getString("sellerId") ?: "",
-                reporterId = doc.getString("reporterId") ?: "",
-                reporterName = doc.getString("reporterName") ?: "",
-                reason = doc.getString("reason") ?: "",
-                description = doc.getString("description") ?: "",
-                evidenceImageBase64 = doc.getString("evidenceImageBase64") ?: "",
-                status = doc.getString("status") ?: "PENDING",
-                createdAtMillis = doc.getLong("createdAtMillis") ?: 0L
-            )
-        } catch (_: Exception) {
-            null
-        }
-    }
-
     private fun upsertUserToFirestore(user: UserProfile) {
         if (!isFirebaseConnected) return
         runCatching {
@@ -1143,27 +978,6 @@ class TimTroRepository(private val context: Context) {
         if (!isFirebaseConnected) return
         runCatching {
             FirebaseFirestore.getInstance().collection("bookings").document(booking.id).set(bookingToMap(booking))
-        }
-    }
-
-    private fun upsertReviewToFirestore(review: SellerReview) {
-        if (!isFirebaseConnected) return
-        runCatching {
-            FirebaseFirestore.getInstance().collection("reviews").document(review.id).set(reviewToMap(review))
-        }
-    }
-
-    private fun upsertMessageToFirestore(msg: ChatMessage) {
-        if (!isFirebaseConnected || msg.sendStatus != "SENT") return
-        runCatching {
-            FirebaseFirestore.getInstance().collection("messages").document(msg.id).set(messageToMap(msg))
-        }
-    }
-
-    private fun upsertReportToFirestore(rep: RoomReport) {
-        if (!isFirebaseConnected) return
-        runCatching {
-            FirebaseFirestore.getInstance().collection("reports").document(rep.id).set(reportToMap(rep))
         }
     }
 
@@ -1193,8 +1007,8 @@ class TimTroRepository(private val context: Context) {
     }
 
     /**
-     * Lắng nghe dữ liệu thời gian thực 2 chiều từ Cloud Firestore cho cả 6 bảng:
-     * users, rooms, bookings, reviews, messages (kể cả CSKH), reports (tố cáo)
+     * Lắng nghe dữ liệu thời gian thực 2 chiều từ Cloud Firestore cho 3 bảng cốt lõi:
+     * users, rooms, bookings
      */
     private fun startRealtimeFirestoreListeners() {
         if (!isFirebaseConnected || listenersAttached) return
@@ -1214,23 +1028,10 @@ class TimTroRepository(private val context: Context) {
                 firebaseStatusMessage = "⚠ Firestore chưa mở quyền đọc/ghi: ${err.localizedMessage ?: ""}"
             }
 
-            // Đẩy các tin nhắn / tố cáo / đơn giữ chỗ cục bộ chưa có trên Cloud lên hệ thống
-            db.collection("messages").get().addOnSuccessListener { snap ->
-                val cloudIds = snap.documents.map { it.id }.toSet()
-                messages.filter { it.sendStatus == "SENT" && it.id !in cloudIds }
-                    .forEach { upsertMessageToFirestore(it) }
-            }
-            db.collection("reports").get().addOnSuccessListener { snap ->
-                val cloudIds = snap.documents.map { it.id }.toSet()
-                reports.filter { it.id !in cloudIds }.forEach { upsertReportToFirestore(it) }
-            }
+            // Đẩy các đơn giữ chỗ cục bộ chưa có trên Cloud lên hệ thống
             db.collection("bookings").get().addOnSuccessListener { snap ->
                 val cloudIds = snap.documents.map { it.id }.toSet()
                 bookings.filter { it.id !in cloudIds }.forEach { upsertBookingToFirestore(it) }
-            }
-            db.collection("reviews").get().addOnSuccessListener { snap ->
-                val cloudIds = snap.documents.map { it.id }.toSet()
-                reviews.filter { it.id !in cloudIds }.forEach { upsertReviewToFirestore(it) }
             }
 
             // 1. Listener bảng users
@@ -1267,47 +1068,6 @@ class TimTroRepository(private val context: Context) {
                     saveLocalSqlOnly()
                 }
             }
-
-            // 4. Listener bảng reviews (đánh giá phòng & người bán)
-            db.collection("reviews").addSnapshotListener { snap, _ ->
-                if (snap != null && !snap.isEmpty) {
-                    val cloudReviews = snap.documents.mapNotNull { docToReview(it) }
-                        .sortedByDescending { it.createdAtMillis }
-                    reviews.clear()
-                    reviews.addAll(cloudReviews)
-                    saveLocalSqlOnly()
-                }
-            }
-
-            // 5. Listener bảng messages (Chat phòng, Chat riêng & Chat CSKH gửi về Admin)
-            db.collection("messages").addSnapshotListener { snap, _ ->
-                if (snap != null) {
-                    val cloudMsgs = snap.documents.mapNotNull { docToMessage(it) }
-                    val cloudIds = cloudMsgs.map { it.id }.toSet()
-                    val localFailed = messages.filter {
-                        it.sendStatus == "FAILED_OFFLINE" && it.id !in cloudIds
-                    }
-                    val combined = (cloudMsgs + localFailed).sortedBy { it.timestampMillis }
-                    if (combined.isNotEmpty()) {
-                        messages.clear()
-                        messages.addAll(combined)
-                        saveLocalSqlOnly()
-                    }
-                }
-            }
-
-            // 6. Listener bảng reports (Đơn tố cáo kèm bằng chứng gửi về đầu trang Admin)
-            db.collection("reports").addSnapshotListener { snap, _ ->
-                if (snap != null) {
-                    val cloudReports = snap.documents.mapNotNull { docToReport(it) }
-                        .sortedByDescending { it.createdAtMillis }
-                    if (cloudReports.isNotEmpty() || reports.isNotEmpty()) {
-                        reports.clear()
-                        reports.addAll(cloudReports)
-                        saveLocalSqlOnly()
-                    }
-                }
-            }
         } catch (_: Exception) {
         }
     }
@@ -1321,9 +1081,6 @@ class TimTroRepository(private val context: Context) {
             users.forEach { upsertUserToFirestore(it) }
             rooms.forEach { upsertRoomToFirestore(it) }
             bookings.forEach { upsertBookingToFirestore(it) }
-            reviews.forEach { upsertReviewToFirestore(it) }
-            messages.filter { it.sendStatus == "SENT" }.forEach { upsertMessageToFirestore(it) }
-            reports.forEach { upsertReportToFirestore(it) }
         } catch (_: Exception) {
         }
     }
@@ -1634,170 +1391,6 @@ class TimTroRepository(private val context: Context) {
             saveLocalSqlOnly()
             upsertBookingToFirestore(cancelled)
         }
-    }
-
-    fun hasUserRentedFromSeller(userId: String, sellerId: String): Boolean {
-        return bookings.any {
-            it.buyerId == userId &&
-                it.sellerId == sellerId &&
-                it.effectiveStatus() == BookingStatus.CONFIRMED
-        }
-    }
-
-    /**
-     * Kiểm tra người dùng đã từng đặt lịch hẹn / giữ chỗ phòng trọ này chưa
-     * (để mở khóa phần đánh giá nhận xét phòng)
-     */
-    fun hasUserBookedRoom(userId: String, roomId: String): Boolean {
-        return bookings.any {
-            it.buyerId == userId && it.roomId == roomId
-        }
-    }
-
-    fun addRoomReview(
-        room: RoomListing,
-        rating: Int,
-        comment: String,
-        isAnonymous: Boolean
-    ): SellerReview? {
-        if (!hasUserBookedRoom(currentUser.id, room.id)) return null
-        val review = SellerReview(
-            id = "rev_${UUID.randomUUID().toString().take(8)}",
-            sellerId = room.sellerId,
-            roomId = room.id,
-            reviewerId = currentUser.id,
-            reviewerName = currentUser.fullName,
-            isAnonymous = isAnonymous,
-            rating = rating.coerceIn(1, 5),
-            comment = comment.trim(),
-            roomTitle = room.title
-        )
-        reviews.add(0, review)
-        saveLocalSqlOnly()
-        upsertReviewToFirestore(review)
-        return review
-    }
-
-    fun addSellerReview(
-        sellerId: String,
-        rating: Int,
-        comment: String,
-        isAnonymous: Boolean
-    ): SellerReview? {
-        if (!hasUserRentedFromSeller(currentUser.id, sellerId)) return null
-        val rentedBooking = bookings.firstOrNull {
-            it.buyerId == currentUser.id &&
-                it.sellerId == sellerId &&
-                it.effectiveStatus() == BookingStatus.CONFIRMED
-        }
-        val review = SellerReview(
-            id = "rev_${UUID.randomUUID().toString().take(8)}",
-            sellerId = sellerId,
-            roomId = rentedBooking?.roomId ?: "",
-            reviewerId = currentUser.id,
-            reviewerName = currentUser.fullName,
-            isAnonymous = isAnonymous,
-            rating = rating.coerceIn(1, 5),
-            comment = comment.trim(),
-            roomTitle = rentedBooking?.roomTitle ?: "Phòng đã thuê"
-        )
-        reviews.add(0, review)
-        saveLocalSqlOnly()
-        upsertReviewToFirestore(review)
-        return review
-    }
-
-    /**
-     * Gửi tố cáo phòng trọ kèm hình ảnh bằng chứng (đồng bộ trực tiếp lên đầu trang Admin)
-     */
-    fun submitRoomReport(
-        room: RoomListing,
-        reason: String,
-        description: String,
-        evidenceImageBase64: String
-    ): RoomReport {
-        val report = RoomReport(
-            id = "rep_${UUID.randomUUID().toString().take(8)}",
-            roomId = room.id,
-            roomTitle = room.title,
-            sellerId = room.sellerId,
-            reporterId = currentUser.id,
-            reporterName = currentUser.fullName,
-            reason = reason.trim().ifBlank { "Thông tin sai sự thật / Dấu hiệu lừa đảo" },
-            description = description.trim(),
-            evidenceImageBase64 = evidenceImageBase64,
-            status = "PENDING"
-        )
-        reports.add(0, report)
-        saveLocalSqlOnly()
-        upsertReportToFirestore(report)
-        return report
-    }
-
-    fun adminResolveReport(reportId: String) {
-        if (currentUser.role != UserRole.ADMIN) return
-        val idx = reports.indexOfFirst { it.id == reportId }
-        if (idx < 0) return
-        val resolved = reports[idx].copy(status = "RESOLVED")
-        reports[idx] = resolved
-        saveLocalSqlOnly()
-        upsertReportToFirestore(resolved)
-    }
-
-    /**
-     * Gửi tin nhắn (Hỗ trợ Chat phòng, Chat riêng và Chat với CSKH Admin).
-     * Kiểm tra kết nối mạng: nếu offline -> đánh dấu FAILED_OFFLINE để UI báo lỗi rõ ràng.
-     */
-    fun sendConversationMessage(
-        conversationId: String,
-        conversationTitle: String,
-        receiverId: String,
-        receiverName: String,
-        content: String
-    ): Boolean {
-        if (content.isBlank()) return false
-        val online = isNetworkAvailable()
-        val msg = ChatMessage(
-            id = "msg_${UUID.randomUUID().toString().take(8)}",
-            roomId = conversationId,
-            roomTitle = conversationTitle,
-            senderId = currentUser.id,
-            senderName = currentUser.fullName,
-            receiverId = receiverId,
-            receiverName = receiverName,
-            content = content.trim(),
-            sendStatus = if (online) "SENT" else "FAILED_OFFLINE"
-        )
-        messages.add(msg)
-        saveLocalSqlOnly()
-        if (online) {
-            upsertMessageToFirestore(msg)
-        }
-        return online
-    }
-
-    fun retryFailedMessage(messageId: String): Boolean {
-        val idx = messages.indexOfFirst { it.id == messageId }
-        if (idx < 0) return false
-        if (!isNetworkAvailable()) return false
-        val updated = messages[idx].copy(
-            sendStatus = "SENT",
-            timestampMillis = System.currentTimeMillis()
-        )
-        messages[idx] = updated
-        saveLocalSqlOnly()
-        upsertMessageToFirestore(updated)
-        return true
-    }
-
-    fun sendChatMessage(room: RoomListing, receiverId: String, receiverName: String, content: String): Boolean {
-        return sendConversationMessage(
-            conversationId = room.id,
-            conversationTitle = room.title,
-            receiverId = receiverId,
-            receiverName = receiverName,
-            content = content
-        )
     }
 
     fun getUserById(userId: String): UserProfile? = users.find { it.id == userId }

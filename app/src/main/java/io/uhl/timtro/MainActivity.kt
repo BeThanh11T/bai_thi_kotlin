@@ -21,11 +21,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.AddBusiness
 import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.AlertDialog
@@ -68,9 +69,6 @@ import io.uhl.timtro.data.TimTroRepository
 import io.uhl.timtro.data.UserRole
 import io.uhl.timtro.ui.AdminDashboardScreen
 import io.uhl.timtro.ui.AuthLoginScreen
-import io.uhl.timtro.ui.ChatInboxScreen
-import io.uhl.timtro.ui.ChatWithSellerScreen
-import io.uhl.timtro.ui.ConversationChatScreen
 import io.uhl.timtro.ui.PassStudentGreen
 import io.uhl.timtro.ui.PostAndVerifyScreen
 import io.uhl.timtro.ui.RoomDetailScreen
@@ -87,8 +85,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            TìmTrọTheme {
-                TimTroMainApp()
+            val context = LocalContext.current
+            val repository = remember { TimTroRepository(context) }
+            TìmTrọTheme(darkTheme = repository.isDarkTheme) {
+                TimTroMainApp(repository = repository)
             }
         }
     }
@@ -96,23 +96,14 @@ class MainActivity : ComponentActivity() {
 
 sealed interface ActiveScreen {
     data object MainTabs : ActiveScreen
-    data object ChatInbox : ActiveScreen
-    data class PrivateChat(
-        val conversationId: String,
-        val title: String,
-        val peerId: String,
-        val peerName: String
-    ) : ActiveScreen
     data class RoomDetail(val roomId: String) : ActiveScreen
     data class SellerProfile(val sellerId: String, val fromRoomId: String? = null) : ActiveScreen
-    data class Chat(val roomId: String) : ActiveScreen
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TimTroMainApp() {
+fun TimTroMainApp(repository: TimTroRepository) {
     val context = LocalContext.current
-    val repository = remember { TimTroRepository(context) }
 
     var showUniversityDialog by remember { mutableStateOf(repository.selectedUniversity == null) }
     var showExitConfirmDialog by remember { mutableStateOf(false) }
@@ -122,7 +113,6 @@ fun TimTroMainApp() {
     }
 
     // Xử lý vuốt cạnh (Back gesture) trên toàn ứng dụng:
-    // - Ở trang Chat -> Back về trang Chi tiết phòng
     // - Ở trang Hồ sơ người bán -> Back về trang Chi tiết phòng trước đó (hoặc Trang chính)
     // - Ở trang Chi tiết phòng -> Back về Trang chính
     // - Ở các tab phụ -> Back về tab Trang chính (Tab 0)
@@ -132,15 +122,6 @@ fun TimTroMainApp() {
             showExitConfirmDialog = true
         } else {
             when (val screen = activeScreen) {
-                is ActiveScreen.PrivateChat -> {
-                    activeScreen = ActiveScreen.ChatInbox
-                }
-                ActiveScreen.ChatInbox -> {
-                    activeScreen = ActiveScreen.MainTabs
-                }
-                is ActiveScreen.Chat -> {
-                    activeScreen = ActiveScreen.RoomDetail(screen.roomId)
-                }
                 is ActiveScreen.SellerProfile -> {
                     activeScreen = if (screen.fromRoomId != null) {
                         ActiveScreen.RoomDetail(screen.fromRoomId)
@@ -217,27 +198,6 @@ fun TimTroMainApp() {
     }
 
     when (val screen = activeScreen) {
-        ActiveScreen.ChatInbox -> {
-            ChatInboxScreen(
-                repository = repository,
-                onBack = { activeScreen = ActiveScreen.MainTabs },
-                onOpenConversation = { convId, title, peerId, peerName ->
-                    activeScreen = ActiveScreen.PrivateChat(convId, title, peerId, peerName)
-                }
-            )
-        }
-
-        is ActiveScreen.PrivateChat -> {
-            ConversationChatScreen(
-                conversationId = screen.conversationId,
-                conversationTitle = screen.title,
-                peerId = screen.peerId,
-                peerName = screen.peerName,
-                repository = repository,
-                onBack = { activeScreen = ActiveScreen.ChatInbox }
-            )
-        }
-
         is ActiveScreen.RoomDetail -> {
             val room = repository.rooms.find { it.id == screen.roomId }
             if (room != null) {
@@ -250,9 +210,6 @@ fun TimTroMainApp() {
                             sellerId = sellerId,
                             fromRoomId = room.id
                         )
-                    },
-                    onChatClick = { r ->
-                        activeScreen = ActiveScreen.Chat(r.id)
                     }
                 )
             } else {
@@ -275,19 +232,6 @@ fun TimTroMainApp() {
                     activeScreen = ActiveScreen.RoomDetail(room.id)
                 }
             )
-        }
-
-        is ActiveScreen.Chat -> {
-            val room = repository.rooms.find { it.id == screen.roomId }
-            if (room != null) {
-                ChatWithSellerScreen(
-                    room = room,
-                    repository = repository,
-                    onBack = { activeScreen = ActiveScreen.RoomDetail(room.id) }
-                )
-            } else {
-                activeScreen = ActiveScreen.MainTabs
-            }
         }
 
         ActiveScreen.MainTabs -> {
@@ -332,10 +276,18 @@ fun TimTroMainApp() {
                             }
                         },
                         actions = {
-                            IconButton(onClick = { activeScreen = ActiveScreen.ChatInbox }) {
+                            IconButton(onClick = { repository.toggleDarkTheme() }) {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.Chat,
-                                    contentDescription = "Lịch sử Chat & CSKH"
+                                    imageVector = if (repository.isDarkTheme) {
+                                        Icons.Filled.LightMode
+                                    } else {
+                                        Icons.Filled.DarkMode
+                                    },
+                                    contentDescription = if (repository.isDarkTheme) {
+                                        "Chuyển sang giao diện Sáng"
+                                    } else {
+                                        "Chuyển sang giao diện Tối"
+                                    }
                                 )
                             }
                         },
@@ -456,14 +408,6 @@ fun TimTroMainApp() {
                                 repository = repository,
                                 onRoomClick = { room ->
                                     activeScreen = ActiveScreen.RoomDetail(room.id)
-                                },
-                                onOpenSupportChat = {
-                                    activeScreen = ActiveScreen.PrivateChat(
-                                        conversationId = "cskh_${repository.currentUser.id}",
-                                        title = "CSKH - Hỗ trợ Tìm Trọ (Admin)",
-                                        peerId = "admin_root",
-                                        peerName = "CSKH - Quản Trị Viên (Admin)"
-                                    )
                                 }
                             )
                         }

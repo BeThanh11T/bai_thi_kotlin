@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Bài thi môn Lập trình trên thiết bị di động (Android Kotlin & Jetpack Compose)</b><br/>
-  Phiên bản hiện tại: <code>v1.5</code> • Package: <code>io.uhl.timtro</code>
+  Phiên bản hiện tại: <code>v1.6</code> • Package: <code>io.uhl.timtro</code>
 </p>
 
 ---
@@ -45,14 +45,8 @@
 4. **Thuê trọ giữ chỗ 24h (Giới hạn chống spam)**
    - Đồng hồ đếm ngược 24h chờ người bán xác nhận; quá 24h không xác nhận sẽ tự động chuyển trạng thái **Bỏ chỗ**.
    - Giới hạn mỗi tài khoản chỉ được giữ chỗ **tối đa 2 phòng trọ khác nhau trong 1 ngày**, và chặn chủ trọ tự thuê phòng của chính mình.
-5. **Đánh giá phòng & Người bán (Hỗ trợ ẩn danh)**
-   - Chỉ người đã từng đặt lịch hẹn / thuê trọ mới được viết đánh giá nhận xét, cho phép bật chế độ **Đánh giá ẩn danh**.
-6. **Hệ thống Chat riêng, Chat CSKH & Báo trạng thái Offline**
-   - Truy cập nhanh **Lịch sử Chat & Chat riêng** ngay góc trên bên phải màn hình mà không cần vào từng trang trọ.
-   - Tích hợp **Chat với CSKH** gửi thẳng về tài khoản Admin.
-   - Tự động kiểm tra kết nối mạng: báo lỗi đỏ **"Không gửi được (Ngoại tuyến)"** kèm nút **Thử lại** khi mất mạng.
-7. **Tố cáo vi phạm kèm hình ảnh bằng chứng**
-   - Người dùng có thể tố cáo bài đăng sai sự thật kèm ảnh bằng chứng để Admin kiểm tra và xử lý/xoá bài.
+5. **Chuyển đổi thủ công Giao diện Sáng / Tối (Light / Dark Mode)**
+   - Cho phép người dùng bật/tắt thủ công giữa chế độ **Sáng** và **Tối** ngay trên thanh tiêu đề, màn hình Đăng nhập hoặc trong tab Tài khoản / Admin (tự động ghi nhớ lựa chọn khi mở lại app).
 
 ---
 
@@ -68,7 +62,7 @@
 
 | Vai trò | Tên đăng nhập | Mật khẩu | Ghi chú |
 | :--- | :--- | :--- | :--- |
-| **Admin (Quản trị viên)** | `admin` | `112233` | Duyệt tích xanh, duyệt thẻ SV, thêm Admin mới, xử lý tố cáo & CSKH |
+| **Admin (Quản trị viên)** | `admin` | `112233` | Duyệt tích xanh chủ trọ, duyệt thẻ SV, thêm Admin mới, quản lý bài trọ |
 | **Sinh viên (chưa duyệt thẻ)** | `sinhvien` | `123456` | Tìm trọ, giữ chỗ 24h, tải ảnh thẻ SV chờ Admin duyệt |
 | **Sinh viên (đã duyệt thẻ)** | `ngocsv` | `123456` | Được phép đăng bài pass lại trọ ngay |
 | **Chủ trọ (đã có tích xanh)** | `chuhung` | `123456` | Đăng phòng, sửa/xoá phòng, xác nhận đơn giữ chỗ 24h |
