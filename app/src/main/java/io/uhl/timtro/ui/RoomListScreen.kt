@@ -41,6 +41,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -63,8 +64,8 @@ fun RoomListScreen(
     modifier: Modifier = Modifier
 ) {
     val selectedUni = repository.selectedUniversity ?: repository.universities.first()
-    var searchQuery by remember { mutableStateOf("") }
-    var showAdvancedFilters by remember { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var showAdvancedFilters by rememberSaveable { mutableStateOf(false) }
 
     var distanceFilter by remember { mutableStateOf(DistanceFilter.ALL) }
     var priceSortOrder by remember { mutableStateOf(PriceSortOrder.NONE) }

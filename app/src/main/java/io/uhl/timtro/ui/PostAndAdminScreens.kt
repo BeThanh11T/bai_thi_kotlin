@@ -1038,6 +1038,63 @@ fun UserAccountScreen(
             )
         }
 
+        // Dòng giới thiệu dự án (click để xem thông tin chi tiết)
+        item {
+            var showAboutDialog by remember { mutableStateOf(false) }
+            Card(
+                onClick = { showAboutDialog = true },
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Giới thiệu dự án & Nhóm thực hiện",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Text(
+                        "v1.9",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            if (showAboutDialog) {
+                AlertDialog(
+                    onDismissRequest = { showAboutDialog = false },
+                    title = { Text("Thông tin dự án", fontWeight = FontWeight.Bold) },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("• Tên đề tài: Ứng dụng Tìm Trọ Sinh Viên (TimTro)", fontWeight = FontWeight.SemiBold)
+                            Text("• GVHD: ThS. Vũ Duy Sơn")
+                            Text("• Thành viên (Nhóm 8 - KHMT K9):")
+                            Text("   1. Phạm Kim Thành (Trưởng nhóm)")
+                            Text("   2. Trần Minh Quang")
+                            Text("• Email: bethanh11t.vn@gmail.com")
+                            Text("• Số điện thoại: 0385668901")
+                            Text("• Phiên bản: v1.9", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { showAboutDialog = false }) {
+                            Text("Đóng")
+                        }
+                    }
+                )
+            }
+        }
+
         // Nút Đăng xuất đặt ở cuối tab Tôi
         item {
             Spacer(modifier = Modifier.height(8.dp))
