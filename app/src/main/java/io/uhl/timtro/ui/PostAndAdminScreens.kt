@@ -1062,7 +1062,7 @@ fun UserAccountScreen(
                         )
                     }
                     Text(
-                        "v1.9",
+                        "v2.0",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Bold
@@ -1083,7 +1083,7 @@ fun UserAccountScreen(
                             Text("   2. Trần Minh Quang")
                             Text("• Email: bethanh11t.vn@gmail.com")
                             Text("• Số điện thoại: 0385668901")
-                            Text("• Phiên bản: v1.9", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                            Text("• Phiên bản: v2.0", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
                         }
                     },
                     confirmButton = {

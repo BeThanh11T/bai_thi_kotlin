@@ -17,8 +17,8 @@ android {
         applicationId = "io.uhl.timtro"
         minSdk = 24
         targetSdk = 37
-        versionCode = 9
-        versionName = "1.9"
+        versionCode = 10
+        versionName = "2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -49,6 +49,7 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation("androidx.datastore:datastore-preferences:1.1.1")
 
     // Google Firebase (Auth, Firestore giống bảng SQL, Storage)
     implementation(platform("com.google.firebase:firebase-bom:33.7.0"))

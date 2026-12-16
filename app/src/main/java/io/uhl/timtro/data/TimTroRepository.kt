@@ -15,12 +15,44 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
 import com.google.firebase.storage.FirebaseStorage
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import java.util.Calendar
 import java.util.UUID
 
+private val Context.timTroDataStore by preferencesDataStore(name = "timtro_datastore_prefs")
+
 class TimTroRepository(private val context: Context) {
 
-    private val prefs = context.getSharedPreferences("timtro_session_prefs", Context.MODE_PRIVATE)
+    private val dataStore = context.timTroDataStore
+    private val ioScope = CoroutineScope(Dispatchers.IO)
+    private val initialPrefs = runBlocking { dataStore.data.first() }
+
+    private object PrefKeys {
+        val IS_DARK_THEME = booleanPreferencesKey("is_dark_theme")
+        val SELECTED_UNI_ID = stringPreferencesKey("selected_uni_id")
+        val IS_LOGGED_IN = booleanPreferencesKey("is_logged_in")
+        val USER_ID = stringPreferencesKey("logged_in_user_id")
+        val USERNAME = stringPreferencesKey("logged_in_username")
+        val PASSWORD = stringPreferencesKey("logged_in_password")
+        val FULL_NAME = stringPreferencesKey("logged_in_full_name")
+        val EMAIL = stringPreferencesKey("logged_in_email")
+        val PHONE = stringPreferencesKey("logged_in_phone")
+        val ROLE = stringPreferencesKey("logged_in_role")
+        val LANDLORD_VERIFIED = booleanPreferencesKey("logged_in_landlord_verified")
+        val STUDENT_VERIFIED = booleanPreferencesKey("logged_in_student_verified")
+        val VERIFY_STATUS = stringPreferencesKey("logged_in_verify_status")
+        val STUDENT_CODE = stringPreferencesKey("logged_in_student_code")
+        val STUDENT_UNI = stringPreferencesKey("logged_in_student_uni")
+        val LANDLORD_PROOF = stringPreferencesKey("logged_in_landlord_proof")
+    }
 
     val universities = listOf(
         University(
@@ -58,19 +90,18 @@ class TimTroRepository(private val context: Context) {
     // Trường được người dùng chọn ngay khi vào app
     var selectedUniversity by mutableStateOf<University?>(null)
 
-    // Chế độ giao diện Sáng / Tối bật tắt thủ công (lưu bền vững vào SharedPreferences)
+    // Chế độ giao diện Sáng / Tối bật tắt thủ công (lưu bền vững vào Preferences DataStore)
     var isDarkTheme by mutableStateOf(
-        if (prefs.contains("is_dark_theme")) {
-            prefs.getBoolean("is_dark_theme", false)
-        } else {
-            (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-        }
+        initialPrefs[PrefKeys.IS_DARK_THEME]
+            ?: ((context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES)
     )
         private set
 
     fun updateDarkTheme(dark: Boolean) {
         isDarkTheme = dark
-        prefs.edit().putBoolean("is_dark_theme", dark).apply()
+        ioScope.launch {
+            dataStore.edit { it[PrefKeys.IS_DARK_THEME] = dark }
+        }
     }
 
     fun toggleDarkTheme() {
@@ -114,7 +145,7 @@ class TimTroRepository(private val context: Context) {
         users.add(defaultRootAdmin)
 
         // Khôi phục trường đã chọn và phiên đăng nhập ngay lập tức khi mở lại app
-        val savedUniId = prefs.getString("selected_uni_id", null)
+        val savedUniId = initialPrefs[PrefKeys.SELECTED_UNI_ID]
         if (savedUniId != null) {
             selectedUniversity = universities.find { it.id == savedUniId }
         }
@@ -128,52 +159,55 @@ class TimTroRepository(private val context: Context) {
     }
 
     private fun persistSessionToPrefs(profile: UserProfile) {
-        prefs.edit()
-            .putBoolean("is_logged_in", true)
-            .putString("logged_in_user_id", profile.id)
-            .putString("logged_in_username", profile.username)
-            .putString("logged_in_password", profile.password)
-            .putString("logged_in_full_name", profile.fullName)
-            .putString("logged_in_email", profile.email)
-            .putString("logged_in_phone", profile.phone)
-            .putString("logged_in_role", profile.role.name)
-            .putBoolean("logged_in_landlord_verified", profile.landlordVerified)
-            .putBoolean("logged_in_student_verified", profile.studentCardVerified)
-            .putString("logged_in_verify_status", profile.verificationStatus.name)
-            .putString("logged_in_student_code", profile.studentIdCode)
-            .putString("logged_in_student_uni", profile.studentUniversityName)
-            .putString("logged_in_landlord_proof", profile.landlordAddressProof)
-            .apply()
+        ioScope.launch {
+            dataStore.edit { prefs ->
+                prefs[PrefKeys.IS_LOGGED_IN] = true
+                prefs[PrefKeys.USER_ID] = profile.id
+                prefs[PrefKeys.USERNAME] = profile.username
+                prefs[PrefKeys.PASSWORD] = profile.password
+                prefs[PrefKeys.FULL_NAME] = profile.fullName
+                prefs[PrefKeys.EMAIL] = profile.email
+                prefs[PrefKeys.PHONE] = profile.phone
+                prefs[PrefKeys.ROLE] = profile.role.name
+                prefs[PrefKeys.LANDLORD_VERIFIED] = profile.landlordVerified
+                prefs[PrefKeys.STUDENT_VERIFIED] = profile.studentCardVerified
+                prefs[PrefKeys.VERIFY_STATUS] = profile.verificationStatus.name
+                prefs[PrefKeys.STUDENT_CODE] = profile.studentIdCode
+                prefs[PrefKeys.STUDENT_UNI] = profile.studentUniversityName
+                prefs[PrefKeys.LANDLORD_PROOF] = profile.landlordAddressProof
+            }
+        }
     }
 
     private fun restoreSessionFromPrefs(): UserProfile? {
-        if (!prefs.getBoolean("is_logged_in", false)) return null
-        val id = prefs.getString("logged_in_user_id", null) ?: return null
-        val username = prefs.getString("logged_in_username", null) ?: return null
-        val roleStr = prefs.getString("logged_in_role", UserRole.STUDENT.name) ?: UserRole.STUDENT.name
-        val statusStr = prefs.getString("logged_in_verify_status", VerificationStatus.NONE.name)
-            ?: VerificationStatus.NONE.name
+        if (initialPrefs[PrefKeys.IS_LOGGED_IN] != true) return null
+        val id = initialPrefs[PrefKeys.USER_ID] ?: return null
+        val username = initialPrefs[PrefKeys.USERNAME] ?: return null
+        val roleStr = initialPrefs[PrefKeys.ROLE] ?: UserRole.STUDENT.name
+        val statusStr = initialPrefs[PrefKeys.VERIFY_STATUS] ?: VerificationStatus.NONE.name
         return UserProfile(
             id = id,
             username = username,
-            password = prefs.getString("logged_in_password", "123456") ?: "123456",
-            fullName = prefs.getString("logged_in_full_name", username) ?: username,
-            email = prefs.getString("logged_in_email", "") ?: "",
-            phone = prefs.getString("logged_in_phone", "") ?: "",
+            password = initialPrefs[PrefKeys.PASSWORD] ?: "123456",
+            fullName = initialPrefs[PrefKeys.FULL_NAME] ?: username,
+            email = initialPrefs[PrefKeys.EMAIL] ?: "",
+            phone = initialPrefs[PrefKeys.PHONE] ?: "",
             role = runCatching { UserRole.valueOf(roleStr) }.getOrDefault(UserRole.STUDENT),
-            landlordVerified = prefs.getBoolean("logged_in_landlord_verified", false),
-            studentCardVerified = prefs.getBoolean("logged_in_student_verified", false),
+            landlordVerified = initialPrefs[PrefKeys.LANDLORD_VERIFIED] ?: false,
+            studentCardVerified = initialPrefs[PrefKeys.STUDENT_VERIFIED] ?: false,
             verificationStatus = runCatching { VerificationStatus.valueOf(statusStr) }
                 .getOrDefault(VerificationStatus.NONE),
-            studentIdCode = prefs.getString("logged_in_student_code", "") ?: "",
-            studentUniversityName = prefs.getString("logged_in_student_uni", "") ?: "",
-            landlordAddressProof = prefs.getString("logged_in_landlord_proof", "") ?: ""
+            studentIdCode = initialPrefs[PrefKeys.STUDENT_CODE] ?: "",
+            studentUniversityName = initialPrefs[PrefKeys.STUDENT_UNI] ?: "",
+            landlordAddressProof = initialPrefs[PrefKeys.LANDLORD_PROOF] ?: ""
         )
     }
 
     fun selectUniversityAndSave(uni: University) {
         selectedUniversity = uni
-        prefs.edit().putString("selected_uni_id", uni.id).apply()
+        ioScope.launch {
+            dataStore.edit { it[PrefKeys.SELECTED_UNI_ID] = uni.id }
+        }
     }
 
     private fun seedInitialData() {
@@ -626,10 +660,12 @@ class TimTroRepository(private val context: Context) {
 
     fun logout() {
         isLoggedIn = false
-        prefs.edit()
-            .putBoolean("is_logged_in", false)
-            .remove("logged_in_user_id")
-            .apply()
+        ioScope.launch {
+            dataStore.edit { prefs ->
+                prefs[PrefKeys.IS_LOGGED_IN] = false
+                prefs.remove(PrefKeys.USER_ID)
+            }
+        }
     }
 
     /**
@@ -952,8 +988,8 @@ class TimTroRepository(private val context: Context) {
         users.addAll(merged)
 
         // Cập nhật trạng thái tài khoản đang đăng nhập theo thời gian thực (VD: vừa được Admin cấp tích xanh / duyệt thẻ SV)
-        val savedLoggedIn = prefs.getBoolean("is_logged_in", false)
-        val savedUserId = prefs.getString("logged_in_user_id", null)
+        val savedLoggedIn = initialPrefs[PrefKeys.IS_LOGGED_IN] ?: false
+        val savedUserId = initialPrefs[PrefKeys.USER_ID]
         if (isLoggedIn) {
             users.find { it.id == currentUser.id }?.let {
                 currentUser = it
