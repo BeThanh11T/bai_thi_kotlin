@@ -17,8 +17,8 @@ android {
         applicationId = "io.uhl.timtro"
         minSdk = 24
         targetSdk = 37
-        versionCode = 7
-        versionName = "1.7"
+        versionCode = 8
+        versionName = "1.8"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

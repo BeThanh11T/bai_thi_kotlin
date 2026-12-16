@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Bài thi môn Lập trình trên thiết bị di động (Android Kotlin & Jetpack Compose)</b><br/>
-  Phiên bản hiện tại: <code>v1.7</code> • Package: <code>io.uhl.timtro</code>
+  Phiên bản hiện tại: <code>v1.8</code> • Package: <code>io.uhl.timtro</code>
 </p>
 
 ---
